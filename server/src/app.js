@@ -3,9 +3,13 @@ import { authRouter } from './routes/auth.js';
 import { meRouter } from './routes/me.js';
 import { matchesRouter } from './routes/matches.js';
 import { sendError } from './lib/errors.js';
+import { cors, originMatcher } from './middleware/cors.js';
 
-export function createApp({ extend } = {}) {
+/** corsOrigins: the CORS_ORIGINS list; empty means same-origin only (no CORS headers). */
+export function createApp({ extend, corsOrigins = process.env.CORS_ORIGINS } = {}) {
   const app = express();
+  app.disable('x-powered-by');
+  app.use(cors(originMatcher(corsOrigins)));
   app.use(express.json());
 
   app.get('/api/health', (req, res) => {

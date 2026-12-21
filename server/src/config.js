@@ -17,6 +17,9 @@ export function getConfig() {
     llmTimeoutMs: Number(process.env.LLM_TIMEOUT_MS) || 2000,
     askTimeoutMs: Number(process.env.ASK_TIMEOUT_MS) || 5000,
     llmModerationTimeoutMs: Number(process.env.LLM_MODERATION_TIMEOUT_MS) || 1500,
+    corsOrigins: process.env.CORS_ORIGINS || '',
+    keepAliveUrl: process.env.KEEPALIVE_URL || undefined,
+    keepAliveIntervalMs: Number(process.env.KEEPALIVE_INTERVAL_MS) || 10 * 60_000,
     bcryptRounds: process.env.NODE_ENV === 'test' ? 4 : 10,
   };
   if (!config.jwtSecret) throw new Error('JWT_SECRET is not set');

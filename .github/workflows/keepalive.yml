@@ -1,0 +1,22 @@
+# Backup keep-alive for a Render free-plan service (see DEPLOY.md). Does nothing until the
+# repository variable KEEPALIVE_URL is set. Scheduled workflows run only on the default branch,
+# and GitHub may start them late, so treat this as a backup to an uptime monitor.
+name: Keep demo awake
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    if: ${{ vars.KEEPALIVE_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping the health check (waits for a cold start)
+        env:
+          URL: ${{ vars.KEEPALIVE_URL }}
+        run: curl -fsS --retry 6 --retry-delay 10 --retry-all-errors --max-time 60 "$URL"

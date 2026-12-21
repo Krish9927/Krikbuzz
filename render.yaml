@@ -1,0 +1,52 @@
+# Render Blueprint (Dashboard -> New -> Blueprint). See DEPLOY.md for the exact steps.
+# One web service runs the REST API, the WebSocket feed (/ws) and the demo simulator.
+services:
+  - type: web
+    name: krikbuzz-api
+    runtime: node
+    # "starter" never sleeps (recommended for a demo that must always be live).
+    # "free" sleeps after 15 minutes without inbound traffic: see "Keep-alive" in DEPLOY.md.
+    plan: starter
+    region: oregon # pick the region closest to your users and your MongoDB Atlas cluster
+    branch: main # production; use develop for a staging service
+    # Keep to ONE instance: the hub, ring buffer and rate limits are in memory until Redis lands.
+    numInstances: 1
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start -w server
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: NODE_ENV
+        value: production
+      - key: MONGODB_URI # Atlas SRV string, with the database name: ...mongodb.net/krikbuzz?...
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      # Comma separated browser origins allowed to call the API and open the feed.
+      - key: CORS_ORIGINS # e.g. https://krikbuzz.vercel.app,https://krikbuzz-*.vercel.app
+        sync: false
+      - key: BALL_INTERVAL_MS
+        value: '2500'
+      - key: SIM_SEED
+        value: demo
+      - key: SIM_AUTOSTART
+        value: 'true'
+      - key: GROQ_API_KEY # optional; without LLM keys the app uses templates and the local filter
+        sync: false
+      - key: GROQ_MODEL
+        value: llama-3.1-8b-instant
+      - key: GEMINI_API_KEY # optional fallback provider
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      # Optional self-ping for the free plan, e.g. https://krikbuzz-api.onrender.com/api/health
+      - key: KEEPALIVE_URL
+        sync: false

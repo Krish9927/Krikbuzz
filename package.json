@@ -14,7 +14,8 @@
     "test": "npm test --workspaces --if-present",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
-    "latency": "node scripts/ws-latency.js"
+    "latency": "node scripts/ws-latency.js",
+    "loadtest": "node scripts/loadtest.js"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

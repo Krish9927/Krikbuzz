@@ -175,7 +175,9 @@ extrasRuns, wicket, scoreAfter`. It has no team names, players, other balls, cha
 ## Client
 
 React + Vite in `client/`, mobile first. Run it with `npm run dev`, which starts the server too.
-Vite proxies `/api` and `/ws` to `VITE_API_URL`.
+In development Vite proxies `/api` and `/ws` to `VITE_API_URL`, so the browser stays same-origin.
+A production build calls `VITE_API_URL` directly and opens the feed at `VITE_WS_URL` (derived from
+`VITE_API_URL` when empty). See [DEPLOY.md](DEPLOY.md).
 
 | Route          | Screen                                          |
 | -------------- | ----------------------------------------------- |
@@ -252,15 +254,41 @@ Vite proxies `/api` and `/ws` to `VITE_API_URL`.
 
 ## Scripts (run from the repo root)
 
-| Script            | What it does                                        |
-| ----------------- | --------------------------------------------------- |
-| `npm run dev`     | Runs server (watch mode) and client together        |
-| `npm test`        | Runs all workspace tests                            |
-| `npm run lint`    | ESLint + Prettier check                             |
-| `npm run format`  | Prettier write                                      |
-| `npm run latency` | WebSocket delivery latency (server must be running) |
+| Script             | What it does                                        |
+| ------------------ | --------------------------------------------------- |
+| `npm run dev`      | Runs server (watch mode) and client together        |
+| `npm test`         | Runs all workspace tests                            |
+| `npm run lint`     | ESLint + Prettier check                             |
+| `npm run format`   | Prettier write                                      |
+| `npm run latency`  | WebSocket delivery latency (server must be running) |
+| `npm run loadtest` | 50 clients × 2 min: latency, every seq, reconnect   |
 
 CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
+
+**Load test** (`scripts/loadtest.js`, defaults to `ws://localhost:4000/ws`; pass
+`-- --url wss://…/ws` for a deployment):
+
+- 50 clients join with `since=<lastSeq>` and stay for 2 minutes.
+- At 30 s, 10 of them are cut off for 20 s, then reconnect with `since`.
+- It passes only if every client holds every seq from start to end once and in order, the dropped
+  clients got their missed balls as replays, and the server closed no connection.
+- It prints delivery latency p50/p95/max from `serverTs`. Options: `--clients`, `--duration`,
+  `--drop`, `--drop-at`, `--drop-for`, `--grace`, `--match`, `--json`.
+- Result against a local server (Windows laptop, 2.5 s balls): 50/50 complete over 49 balls,
+  p50 3 ms, p95 7 ms, max 13 ms. Each dropped client replayed the 9 balls bowled while it was
+  away.
+
+## Deployment
+
+The server runs on Render ([`render.yaml`](render.yaml)) and the client on Vercel
+([`vercel.json`](vercel.json)), with MongoDB Atlas as the database. [DEPLOY.md](DEPLOY.md) has the
+exact steps, every environment variable, the CORS/WSS setup and the keep-alive options.
+
+- `CORS_ORIGINS` (comma separated, `*` matches one host label) controls the CORS headers on the
+  API, and the `Origin` check on `/ws` upgrades (403 for unlisted browser origins).
+- `KEEPALIVE_URL` makes the server ping its own public health URL every 10 minutes, for hosts
+  that sleep idle services. `.github/workflows/keepalive.yml` is a backup that pings from GitHub
+  once the repository variable `KEEPALIVE_URL` is set.
 
 ## Branching
 
@@ -408,3 +436,20 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
   - Ask now returns `refused`, a small additive server change, so the client does not depend on the
     refusal's wording.
   - Reset asks for confirmation, since it restarts the match for everyone watching.
+- **2026-12-22 — Deployment and load test.**
+  - `VITE_API_URL` now means "where the API is" in both modes: the dev proxy target in
+    `npm run dev`, and the API origin the browser calls in a build. `VITE_WS_URL` is new.
+    `VITE_API_BASE` is gone, replaced by these two as the branch prompt asked.
+  - CORS is a small middleware, not the `cors` package: it only needs an origin list,
+    preflights and `Expose-Headers: Retry-After`. Responses don't need credentials because the
+    API uses Bearer tokens.
+  - The WebSocket accepts clients that send no `Origin` header (scripts, load tests). Only
+    browsers send one, and they are the cross-site risk.
+  - The Render plan defaults to starter (always on). On the free plan, the demo stays awake with
+    an uptime monitor plus the optional self-ping and the GitHub Actions ping.
+  - `NODE_VERSION=22` on Render. Node 20 reached end of life in April 2026. `engines` still says
+    `>=20`, and CI still runs Node 20 until we change it.
+  - The load test fails on any connection the server closes, even when the clients catch up
+    afterwards. Over 2 minutes a healthy server should keep all 50 connections open.
+  - The client test timeout is now 15 s, like the server's. On a busy machine the first test of
+    a file (jsdom warm-up) passed 5 s.
