@@ -20,6 +20,7 @@ const ballSchema = new mongoose.Schema(
   { timestamps: { createdAt: true, updatedAt: false } },
 );
 
+// Makes seq unique per match AND serves GET /balls?since= (filter on matchId + seq, sort by seq).
 ballSchema.index({ matchId: 1, seq: 1 }, { unique: true });
 
 export const Ball = mongoose.models.Ball || mongoose.model('Ball', ballSchema);
