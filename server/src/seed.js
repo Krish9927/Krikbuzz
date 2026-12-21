@@ -6,11 +6,17 @@ export async function seedAdmin({ email, password }) {
   if (!email || !password) return false;
   const normalized = email.trim().toLowerCase();
   if (await User.exists({ email: normalized })) return false;
-  await User.create({
-    name: 'Admin',
-    email: normalized,
-    passwordHash: await hashPassword(password),
-    role: 'admin',
-  });
+  try {
+    await User.create({
+      name: 'Admin',
+      email: normalized,
+      passwordHash: await hashPassword(password),
+      role: 'admin',
+    });
+  } catch (err) {
+    // Another instance booting at the same moment created it first.
+    if (err.code === 11000) return false;
+    throw err;
+  }
   return true;
 }
