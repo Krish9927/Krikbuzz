@@ -113,6 +113,35 @@ in order: all catch-up balls first, then live ones.
 provider request is aborted after `LLM_TIMEOUT_MS`, and there are no retries. It returns text or
 throws. With no API keys it throws at once, so every caller drops to its fallback.
 
+**Ask the match** (`POST /api/matches/:id/ask { question }` → `{ answer }`; 1–300 characters,
+login required, 10 questions per minute per user):
+
+1. `server/src/lib/facts.js` builds the facts from MongoDB for the match's current cycle:
+   - the current score, overs, run rate and wickets, plus target, runs needed, balls left and
+     required rate in a chase
+   - per-innings totals
+   - the top scorer (runs, balls, fours, sixes)
+   - the top wicket-taker (wickets, runs conceded, overs)
+   - fours, sixes and extras
+   - the last completed over, ball by ball
+   - the last ball
+2. The LLM gets `{ question, facts }` with a strict system prompt: answer only from the facts,
+   otherwise reply exactly `CANNOT_ANSWER`.
+3. **Post-validation:** every number in the answer must appear in the facts (inside strings too,
+   such as `"12.3"`). `CANNOT_ANSWER`, an invented number or an over-long answer is replaced by
+   the refusal text.
+4. **Fallback:** if the LLM is down or slower than `ASK_TIMEOUT_MS` (default 5000), regex intents
+   answer from the facts. These cover top scorer, top wicket-taker, score, run rate, required rate,
+   target, wickets, overs, boundaries, last over, innings totals and result. Anything else is
+   refused.
+
+**Players:** a match can have `squads` (11 names per team, in batting order); the demo uses
+invented names. `ingestBall` stamps each ball with `batter` (on strike) and `bowler`:
+
+- Batters change ends on an odd number of runs actually run, and at the end of each over.
+- A dismissed batter is replaced by the next in the order.
+- The bowling side's last 5 players bowl in turn, so no one bowls two overs in a row.
+
 **Commentary** (`server/src/ai/commentary.js`):
 
 - The prompt holds only that ball's fields: `label, innings, isLegal, extra, runs, batterRuns,
@@ -259,3 +288,15 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
 - **2026-12-22 — Test database.** All test files share one in-memory MongoDB (vitest
   `globalSetup`), each with its own database, and the per-test timeout is 15 s. Seven parallel
   `mongod` processes made the suite slow and flaky on a busy disk.
+- **2026-12-22 — Players and Ask the match.** "Top scorer" and "top wicket-taker" need player
+  data that the model did not have. These are assumptions to confirm:
+  - Matches get optional `squads`, and balls get `batter` and `bowler`, set inside `ingestBall`. A
+    match without squads works as before, with null players.
+  - The striker is always the batter who is out, apart from crossing on a run-out with a bye.
+    Every wicket is credited to the bowler, since the engine has no run-out or fielder data.
+  - Balls faced exclude wides. The bowler is charged everything except byes and leg-byes.
+  - Facts cover the match's current cycle, since the demo loops.
+  - The response is exactly `{ answer }`. Whether it came from the LLM, a refusal or the fallback
+    is only logged.
+  - The number check only sees digits. A number written as a word ("fourteen") is not checked.
+  - The ask rate limit is per user across all matches, kept in memory like chat's.

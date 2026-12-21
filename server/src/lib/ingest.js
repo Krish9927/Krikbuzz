@@ -5,6 +5,7 @@ import { getHub } from '../realtime/hub.js';
 import { matchSummary } from './matches.js';
 import { finishesOver, scoreOver } from './predictions.js';
 import { getCommentaryQueue } from '../ai/commentary.js';
+import { initialLineup, nextLineup, bowlerFor } from './players.js';
 
 const MAX_RETRIES = 25;
 
@@ -35,6 +36,21 @@ export async function ingestBall(matchId, outcome) {
     const { state, ball } = applyBall(current.state, outcome); // throws on invalid outcome
 
     const update = { [`innings.${inningsIndex}.state`]: state };
+
+    // Players (only when the match has squads): who faced and who bowled this delivery.
+    let players = { batter: null, bowler: null };
+    if (match.squads) {
+      const lineup = current.lineup ?? initialLineup();
+      const battingSquad = match.squads[current.battingTeam] ?? [];
+      const bowlingSquad = match.squads[current.bowlingTeam] ?? [];
+      players = {
+        batter: battingSquad[lineup.striker] ?? null,
+        bowler: bowlerFor(bowlingSquad, ball.over) ?? null,
+      };
+      const overComplete = ball.isLegal && ball.ballInOver === 6;
+      update[`innings.${inningsIndex}.lineup`] = nextLineup(lineup, ball, { overComplete });
+    }
+
     if (state.complete) Object.assign(update, nextPhase(match, inningsIndex, state));
 
     const updated = await Match.findOneAndUpdate(
@@ -46,6 +62,7 @@ export async function ingestBall(matchId, outcome) {
 
     const doc = await Ball.create({
       ...ball,
+      ...players,
       matchId,
       seq: updated.lastSeq,
       cycle: match.cycle,
