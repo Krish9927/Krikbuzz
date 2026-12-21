@@ -1,0 +1,96 @@
+import { Match } from '../models/Match.js';
+import { Ball } from '../models/Ball.js';
+import { applyBall, createInnings } from './scoring.js';
+import { getHub } from '../realtime/hub.js';
+import { matchSummary } from './matches.js';
+
+const MAX_RETRIES = 25;
+
+export class IngestError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/**
+ * The one write path for balls.
+ * 1. Score the delivery with the pure engine.
+ * 2. In ONE atomic update, guarded by the lastSeq we read, save the new match state and
+ *    take seq = lastSeq + 1. A concurrent ingest makes the guard fail and we retry, so
+ *    seqs are unique, strictly increasing and never reused or reset.
+ * 3. Insert the ball, then publish it to the hub.
+ * Returns { ball, match }.
+ */
+export async function ingestBall(matchId, outcome) {
+  for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+    const match = await Match.findById(matchId).lean();
+    if (!match) throw new IngestError('NOT_FOUND', `Match ${matchId} not found`);
+    if (match.status !== 'live') throw new IngestError('NOT_LIVE', 'Match is not live');
+
+    const inningsIndex = match.currentInnings;
+    const current = match.innings[inningsIndex];
+    const { state, ball } = applyBall(current.state, outcome); // throws on invalid outcome
+
+    const update = { [`innings.${inningsIndex}.state`]: state };
+    if (state.complete) Object.assign(update, nextPhase(match, inningsIndex, state));
+
+    const updated = await Match.findOneAndUpdate(
+      { _id: matchId, lastSeq: match.lastSeq },
+      { $set: update, $inc: { lastSeq: 1 } },
+      { returnDocument: 'after' },
+    );
+    if (!updated) continue; // someone else ingested first: re-read and retry
+
+    const doc = await Ball.create({
+      ...ball,
+      matchId,
+      seq: updated.lastSeq,
+      cycle: match.cycle,
+      innings: inningsIndex + 1,
+    });
+    const stored = toBallJson(doc);
+    getHub().publish(
+      matchId,
+      JSON.stringify({ type: 'ball', ball: stored, match: matchSummary(updated) }),
+    );
+    return { ball: stored, match: updated };
+  }
+  throw new IngestError('CONFLICT', 'Too many concurrent writes, try again');
+}
+
+/** Fields to $set when an innings ends: start the chase, or finish the match. */
+function nextPhase(match, inningsIndex, state) {
+  if (inningsIndex === 0) {
+    const [first, second] = [match.teams[0], match.teams[1]];
+    return {
+      currentInnings: 1,
+      'innings.1': {
+        battingTeam: second,
+        bowlingTeam: first,
+        state: createInnings({ maxOvers: match.maxOvers, target: state.runs + 1 }),
+      },
+    };
+  }
+  return { status: 'completed', result: resultText(match, state), completedAt: new Date() };
+}
+
+function resultText(match, chase) {
+  const [first, second] = match.teams;
+  const needed = chase.target;
+  if (chase.runs >= needed) {
+    const left = chase.maxWickets - chase.wickets;
+    return `${second} won by ${left} wicket${left === 1 ? '' : 's'}`;
+  }
+  if (chase.runs === needed - 1) return 'Match tied';
+  const margin = needed - 1 - chase.runs;
+  return `${first} won by ${margin} run${margin === 1 ? '' : 's'}`;
+}
+
+/** A stored ball without Mongo internals. */
+export function toBallJson(doc) {
+  const ball = doc.toObject ? doc.toObject() : { ...doc };
+  delete ball._id;
+  delete ball.__v;
+  return ball;
+}

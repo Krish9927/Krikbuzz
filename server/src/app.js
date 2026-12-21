@@ -1,6 +1,7 @@
 import express from 'express';
 import { authRouter } from './routes/auth.js';
 import { meRouter } from './routes/me.js';
+import { matchesRouter } from './routes/matches.js';
 import { sendError } from './lib/errors.js';
 
 export function createApp({ extend } = {}) {
@@ -12,6 +13,7 @@ export function createApp({ extend } = {}) {
   });
   app.use('/api/auth', authRouter);
   app.use('/api/me', meRouter);
+  app.use('/api/matches', matchesRouter);
 
   // Lets tests mount extra routes before the 404 and error handlers.
   extend?.(app);

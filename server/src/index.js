@@ -1,8 +1,10 @@
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
 import { getConfig } from './config.js';
-import { connectDb } from './db.js';
+import { connectDb, disconnectDb } from './db.js';
 import { seedAdmin } from './seed.js';
+import { bootDemo } from './sim/demo.js';
+import { disposeAllSimulators } from './sim/simulator.js';
 
 // Load the repo-root .env when present (Node 20.12+ built-in, no dotenv needed).
 try {
@@ -18,6 +20,22 @@ if (await seedAdmin({ email: config.adminEmail, password: config.adminPassword }
   console.log(`Seeded admin ${config.adminEmail}`);
 }
 
-createApp().listen(config.port, () => {
+const sim = await bootDemo({
+  intervalMs: config.ballIntervalMs,
+  seed: config.simSeed,
+  autostart: config.simAutostart,
+});
+console.log(`Demo simulator: ${JSON.stringify(sim.status())}`);
+
+const server = createApp().listen(config.port, () => {
   console.log(`Krikbuzz server listening on http://localhost:${config.port}`);
 });
+
+async function shutdown() {
+  server.close();
+  await disposeAllSimulators();
+  await disconnectDb();
+  process.exit(0);
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
