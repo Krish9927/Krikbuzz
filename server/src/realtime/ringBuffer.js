@@ -18,6 +18,11 @@ export function createRingBuffer(capacity = 300) {
       if (items.length === 0 || items[0].seq > since + 1) return null;
       return items.filter((b) => b.seq > since);
     },
+    /** Merges fields into a buffered ball (e.g. commentary that arrives after the ball). */
+    patch(seq, fields) {
+      const i = items.findIndex((b) => b.seq === seq);
+      if (i !== -1) items[i] = { ...items[i], ...fields };
+    },
     get size() {
       return items.length;
     },
