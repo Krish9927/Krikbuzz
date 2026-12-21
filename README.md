@@ -33,7 +33,7 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
 
 ## Branching
 
-- `main` is production. It only receives release merges from `develop`.
+- `main` is production. `develop` is merged into it once, when the project is complete.
 - `develop` is the integration branch. Every feature branch is created from `develop`
   and merged back into it through a pull request.
 - Branch names follow the plan: `feat/...`, `chore/...`, `docs/...`.
@@ -45,7 +45,7 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
   CLAUDE.md variables once the spec is committed.
 - `Readme.md` was renamed to `README.md`.
 - **2026-12-21 — `main` is production.** Feature PRs target `develop`, and `develop` is
-  merged into `main` to release.
+  merged into `main` when the project is complete.
 - **2026-12-21 — Scoring rules (`server/src/lib/scoring.js`).** CLAUDE.md's "Cricket rules in
   code" section was not available, so these are assumptions to confirm:
   - A wide or no-ball adds a 1-run penalty on top of any runs scored, is not a legal ball and
