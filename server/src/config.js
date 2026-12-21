@@ -10,6 +10,11 @@ export function getConfig() {
     ballIntervalMs: Number(process.env.BALL_INTERVAL_MS) || 2000,
     simSeed: process.env.SIM_SEED || 'demo',
     simAutostart: process.env.SIM_AUTOSTART !== 'false',
+    groqApiKey: process.env.GROQ_API_KEY || undefined,
+    groqModel: process.env.GROQ_MODEL || undefined,
+    geminiApiKey: process.env.GEMINI_API_KEY || undefined,
+    geminiModel: process.env.GEMINI_MODEL || undefined,
+    llmTimeoutMs: Number(process.env.LLM_TIMEOUT_MS) || 2000,
     llmModerationTimeoutMs: Number(process.env.LLM_MODERATION_TIMEOUT_MS) || 1500,
     bcryptRounds: process.env.NODE_ENV === 'test' ? 4 : 10,
   };

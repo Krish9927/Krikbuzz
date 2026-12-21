@@ -6,6 +6,8 @@ import { seedAdmin } from './seed.js';
 import { bootDemo } from './sim/demo.js';
 import { disposeAllSimulators } from './sim/simulator.js';
 import { attachWebSocket } from './realtime/wsServer.js';
+import { createLlm, setLlm } from './ai/llm.js';
+import { createCommentaryQueue, setCommentaryQueue } from './ai/commentary.js';
 
 // Load the repo-root .env when present (Node 20.12+ built-in, no dotenv needed).
 try {
@@ -20,6 +22,21 @@ await connectDb(config.mongodbUri);
 if (await seedAdmin({ email: config.adminEmail, password: config.adminPassword })) {
   console.log(`Seeded admin ${config.adminEmail}`);
 }
+
+const llm = createLlm({
+  groqApiKey: config.groqApiKey,
+  groqModel: config.groqModel,
+  geminiApiKey: config.geminiApiKey,
+  geminiModel: config.geminiModel,
+  timeoutMs: config.llmTimeoutMs,
+});
+setLlm(llm);
+console.log(
+  llm.providers.length
+    ? `LLM providers: ${llm.providers.join(' -> ')}`
+    : 'LLM: no API key set, using the local chat filter and commentary templates',
+);
+setCommentaryQueue(createCommentaryQueue());
 
 const sim = await bootDemo({
   intervalMs: config.ballIntervalMs,
