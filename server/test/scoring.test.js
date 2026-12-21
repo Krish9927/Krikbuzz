@@ -268,10 +268,10 @@ describe('scorePrediction', () => {
     ['0-5', '0-5', 10],
     ['6-10', '6-10', 10],
     ['11+', '11+', 10],
-    ['0-5', '6-10', 5],
-    ['6-10', '0-5', 5],
-    ['6-10', '11+', 5],
-    ['11+', '6-10', 5],
+    ['0-5', '6-10', 3],
+    ['6-10', '0-5', 3],
+    ['6-10', '11+', 3],
+    ['11+', '6-10', 3],
     ['0-5', '11+', 0],
     ['11+', '0-5', 0],
   ])('predicted %s, actual %s -> %i points', (pred, actual, points) => {
@@ -279,8 +279,8 @@ describe('scorePrediction', () => {
   });
 
   it('works with bucketFor on the 5/6 and 10/11 edges', () => {
-    expect(scorePrediction('0-5', bucketFor(6))).toBe(5);
-    expect(scorePrediction('6-10', bucketFor(11))).toBe(5);
+    expect(scorePrediction('0-5', bucketFor(6))).toBe(3);
+    expect(scorePrediction('6-10', bucketFor(11))).toBe(3);
   });
 
   it('rejects an unknown bucket', () => {
