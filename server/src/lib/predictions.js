@@ -2,6 +2,7 @@ import { Ball } from '../models/Ball.js';
 import { Prediction } from '../models/Prediction.js';
 import { bucketFor, scorePrediction, POINTS_EXACT } from './scoring.js';
 import { getHub } from '../realtime/hub.js';
+import { displayName } from './users.js';
 
 export class PredictionError extends Error {
   constructor(status, code, message) {
@@ -125,7 +126,7 @@ export async function leaderboard(matchId) {
     return {
       rank,
       userId,
-      name: r.name || `Fan ${userId.slice(-4)}`, // never expose emails
+      name: displayName({ _id: userId, name: r.name }), // never expose emails
       points: r.points,
       exact: r.exact,
       predictions: r.predictions,
