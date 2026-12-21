@@ -1,0 +1,14 @@
+// Reads settings from the environment. Called lazily so tests can set env vars first.
+export function getConfig() {
+  const config = {
+    port: Number(process.env.PORT) || 4000,
+    mongodbUri: process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/krikbuzz',
+    jwtSecret: process.env.JWT_SECRET,
+    jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
+    adminEmail: process.env.ADMIN_EMAIL,
+    adminPassword: process.env.ADMIN_PASSWORD,
+    bcryptRounds: process.env.NODE_ENV === 'test' ? 4 : 10,
+  };
+  if (!config.jwtSecret) throw new Error('JWT_SECRET is not set');
+  return config;
+}
