@@ -9,7 +9,7 @@ services:
     plan: starter
     region: oregon # pick the region closest to your users and your MongoDB Atlas cluster
     branch: main # production; use develop for a staging service
-    # Keep to ONE instance: the hub, ring buffer and rate limits are in memory until Redis lands.
+    # One instance needs no Redis. For more, set REDIS_URL (README: "Scaling with Redis") first.
     numInstances: 1
     buildCommand: npm ci --omit=dev
     startCommand: npm start -w server
@@ -47,6 +47,9 @@ services:
         sync: false
       - key: GEMINI_MODEL
         value: gemini-2.5-flash
+      # Optional: a Redis URL, required before running more than one instance
+      - key: REDIS_URL
+        sync: false
       # Optional self-ping for the free plan, e.g. https://krikbuzz-api.onrender.com/api/health
       - key: KEEPALIVE_URL
         sync: false

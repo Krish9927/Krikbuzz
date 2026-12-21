@@ -72,8 +72,10 @@ Notes:
 
 - **Plan:** the file asks for **starter**, which is paid and never sleeps. To use **free**, change
   the plan in the dashboard (service → **Settings → Instance Type**) and set up step 5.
-- **One instance only.** The live hub, ring buffer and rate limits live in memory, so don't scale
-  past one instance until the Redis branch.
+- **Instances:** one instance needs nothing else. To run more, add a Redis (for example a Render
+  Key Value instance, Redis 6.2 or newer), set `REDIS_URL` on the service to its internal URL,
+  then raise the instance count. Only one instance generates balls; see "Scaling with Redis" in
+  the README.
 - **Health check:** Render calls `/api/health`. If it fails during a deploy, the old version keeps
   serving. Without a health check, Render would switch over as soon as the port opens.
 - **Deploys and restarts** close every WebSocket. Clients reconnect on their own with

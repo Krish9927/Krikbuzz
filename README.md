@@ -165,8 +165,9 @@ extrasRuns, wicket, scoreAfter`. It has no team names, players, other balls, cha
   another write got there first, it re-reads and retries. Then it stores the ball and publishes
   `{ type: "ball", ball, match }` to the hub.
 - **seq** is per match, strictly increasing and never reset, not even by a new cycle or a reset.
-- **Hub:** `publish(matchId, jsonString)` / `subscribe(matchId, handler)`, in-process
-  `EventEmitter` for now (`server/src/realtime/hub.js`).
+- **Hub:** `publish(matchId, jsonString)` / `subscribe(matchId, handler)`. It is an in-process
+  `EventEmitter` (`server/src/realtime/hub.js`), or Redis pub/sub when `REDIS_URL` is set (see
+  "Scaling with Redis").
 - **Simulator:** the server starts the `demo` match on boot and bowls a weighted random ball every
   `BALL_INTERVAL_MS` (default 2000). The RNG (mulberry32) is seeded from `SIM_SEED` and its state is
   saved after every ball, so a restart continues the same sequence. Ten seconds after the match ends,
@@ -278,6 +279,76 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
   p50 3 ms, p95 7 ms, max 13 ms. Each dropped client replayed the 9 balls bowled while it was
   away.
 
+## Scaling with Redis
+
+Without `REDIS_URL` the server is a single process and keeps everything in memory, as before.
+With `REDIS_URL` set, any number of instances can run behind a load balancer.
+
+| Concern           | Single instance           | With Redis                                                                                                |
+| ----------------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Live hub          | in-process `EventEmitter` | pub/sub on `match:<id>`: every instance subscribes for the matches its sockets watch and fans out locally |
+| Chat / Ask limits | in-memory sliding window  | sorted set per user, one atomic Lua script using Redis's clock: one shared limit per user                 |
+| Leaderboard       | MongoDB aggregate         | sorted set `lb:<id>` (points × 10⁶ + exact) plus a count hash, MongoDB as fallback                        |
+| Simulator         | runs on the one process   | runs only on the **leader**, holder of `sim:lock:<id>`                                                    |
+
+All keys and channels get `REDIS_PREFIX` in front. Redis 6.2 or newer is required (for
+`ZRANGE … BYSCORE REV`).
+
+- **Exactly once across instances:**
+  - A ball is stored in MongoDB first, then published once to Redis.
+  - Each instance delivers what Redis sends it, so a socket gets each ball once, whichever
+    instance generated it.
+  - A new room waits for Redis to confirm its subscription before reading history, so no ball
+    falls between the history and the live stream.
+  - If Redis ever skips a message, the existing gap fill reads the missing balls from MongoDB.
+- **Leader lock** (`server/src/sim/leader.js`):
+  - `SET sim:lock:<id> <instanceId> NX PX LEADER_TTL_MS` (default 10 s). The leader renews it
+    every `LEADER_RENEW_MS` (3 s) with a compare-and-`PEXPIRE` script, so only the holder can
+    extend or release it.
+  - Everyone else tries to acquire on the same schedule. When the leader dies, the lease expires
+    and another instance takes over. A clean shutdown releases the lock, so the takeover takes at
+    most one renew interval.
+  - A leader that can't reach Redis steps down at once.
+  - The new leader reloads the RNG and match state from MongoDB, and honours the saved running
+    flag, so an admin's stop survives a takeover.
+  - Even if two generators overlapped for a moment, the `lastSeq`-guarded write in `ingestBall`
+    still gives every ball a unique, gapless seq.
+- **Admin controls on any instance:** the leader runs the command directly. Another instance saves
+  the desired running flag and speed in MongoDB and forwards the command on `sim:control:<id>`.
+- **Leaderboard writes:**
+  - Only the leader scores overs, so it is the only writer to the sorted set.
+  - When it takes over a match, it rebuilds the set from MongoDB before generating balls.
+  - Reads fall back to MongoDB until a match has been built, or if Redis errors.
+- **Failure behaviour:** when Redis is unreachable, rate limits fail open, the leaderboard reads
+  MongoDB, and the simulator stops (no leader). The live hub can't work without Redis in this
+  mode.
+
+**Run two instances locally** with Docker:
+
+```sh
+docker compose up --build    # Redis, MongoDB (host port 27018), API A on :4000, API B on :4001
+```
+
+- Open `ws://localhost:4000/ws?matchId=demo` and `ws://localhost:4001/ws?matchId=demo`: both get
+  the same balls.
+- `docker compose logs api-a api-b | grep leader` shows which instance leads.
+- `docker compose stop api-a` (if it leads) makes `api-b` take over.
+- Compose reads the repo `.env` to fill in `JWT_SECRET`, `ADMIN_*` and the LLM keys, if present.
+- Stop your `npm run dev` first if it uses port 4000.
+
+**Tests:**
+
+- `test/redis.test.js` covers the hub across two connections, the shared rate limit, the
+  leaderboard against MongoDB, and the lock: one holder, holder-only renew and release, expiry
+  takeover, and handover on stop.
+- `test/cluster.test.js` starts two real server processes on one MongoDB and Redis. It checks
+  that a client on each instance gets every ball exactly once, that exactly one instance leads
+  (and holds the lock), and that the other takes over when the leader is killed, with no ball
+  lost or repeated.
+- These tests use `TEST_REDIS_URL`, or `redis://127.0.0.1:6379` (`docker compose up -d redis`).
+  Locally they skip when no Redis answers. CI runs a Redis service with `REDIS_REQUIRED=1`, so
+  there they fail instead of skipping.
+
 ## Deployment
 
 The server runs on Render ([`render.yaml`](render.yaml)) and the client on Vercel
@@ -375,7 +446,7 @@ exact steps, every environment variable, the CORS/WSS setup and the keep-alive o
   these are assumptions to confirm:
   - Order of checks: auth → validation → match exists → rate limit → blocklist → LLM.
   - Blocked attempts count towards the rate limit, so the filter cannot be probed at full speed.
-  - The rate limiter is in memory per server process. It moves to Redis with `feat/redis-scale`.
+  - The rate limiter is in memory per server process; with `REDIS_URL` it is shared in Redis.
   - When the classifier times out or errors, a message that passed the blocklist is accepted. Each
     stored message keeps `moderatedBy` (`llm` or `local-fallback`) for auditing, but it is not
     returned to clients.
@@ -453,3 +524,19 @@ exact steps, every environment variable, the CORS/WSS setup and the keep-alive o
     afterwards. Over 2 minutes a healthy server should keep all 50 connections open.
   - The client test timeout is now 15 s, like the server's. On a busy machine the first test of
     a file (jsdom warm-up) passed 5 s.
+- **2026-12-22 — Redis scale.**
+  - New dependency `redis` (the official Node client), needed for pub/sub, Lua scripts and sorted
+    sets.
+  - Redis is optional. Without `REDIS_URL` nothing changes. With it, the hub, the chat and Ask
+    limits, the leaderboard and the simulator lock move to Redis.
+  - The leaderboard sorted set is a cache of MongoDB. Only the simulator leader writes it, after
+    rebuilding it on takeover, so increments can't race a rebuild. Ties at the 100th place may
+    differ from the MongoDB order.
+  - The ring buffer stays per instance. A new room on an instance starts empty and catches up from
+    MongoDB, which is correct, just one more query.
+  - A non-leader answers admin commands with the desired state, not a confirmation from the
+    leader. A reset sent while no leader exists (within one TTL after a crash) is dropped;
+    start, stop and speed are kept in MongoDB.
+  - Booting two instances at once could create the seeded admin twice. The loser now ignores the
+    duplicate-key error instead of crashing.
+  - Redis tests skip locally without a Redis and are required in CI.
