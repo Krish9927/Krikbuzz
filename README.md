@@ -45,6 +45,35 @@ calling again with `since` set to the last `seq` you got. A missing or invalid `
 Simulate body: `{ "action": "start" | "stop" | "reset" }` or
 `{ "action": "speed", "intervalMs": 100..60000 }`. `simulator` is `{ matchId, running, intervalMs }`.
 
+## WebSocket feed
+
+Connect to `ws://<host>/ws?matchId=<id>&since=<lastSeqYouHave>[&token=<jwt>]`. Messages are JSON:
+
+| `type`  | When                                   | Fields                              |
+| ------- | -------------------------------------- | ----------------------------------- |
+| `hello` | first message                          | `matchId, since, match, serverTs`   |
+| `ball`  | catch-up, oldest first                 | `ball, replay: true, serverTs`      |
+| `live`  | catch-up done                          | `lastSeq, source: "buffer" \| "db"` |
+| `ball`  | each live ball                         | `ball, match, serverTs`             |
+| `cycle` | the match restarted                    | `match`                             |
+| `error` | just before a 4400 / 4401 / 4404 close | `code, message`                     |
+
+On reconnect, pass the last `seq` you received as `since`. You get every later ball exactly once,
+in order: all catch-up balls first, then live ones.
+
+- **Rooms:** one per match. A room subscribes to the hub while it has clients and parses each
+  message once. Every client is sent the same string (serialize once).
+- **Catch-up:** a new client joins the room in buffering mode, so live balls queue up for it. It is
+  served history from the room's ring buffer (last 300 balls) when that covers `since`, otherwise
+  from MongoDB. The queue is then drained with dedupe by `seq`, and any gap is re-queried from the
+  DB. Only then does the client switch to live.
+- **Gaps:** if the hub skips seqs, the room fetches the missing balls from the DB before
+  continuing. A live client that sees a gap goes back through catch-up.
+- **Protection:** a client with more than 1 MB unsent (`bufferedAmount`) is terminated and can
+  reconnect with `since`. Every 20 s the server pings, and terminates clients that did not answer
+  the previous ping.
+- **Latency:** `npm run latency -- --clients 50 --balls 30` prints p50/p95/max from `serverTs`.
+
 ## Live feed internals
 
 - **The one write path:** every ball goes through `ingestBall(matchId, outcome)` in
@@ -62,12 +91,13 @@ Simulate body: `{ "action": "start" | "stop" | "reset" }` or
 
 ## Scripts (run from the repo root)
 
-| Script           | What it does                                 |
-| ---------------- | -------------------------------------------- |
-| `npm run dev`    | Runs server (watch mode) and client together |
-| `npm test`       | Runs all workspace tests                     |
-| `npm run lint`   | ESLint + Prettier check                      |
-| `npm run format` | Prettier write                               |
+| Script            | What it does                                        |
+| ----------------- | --------------------------------------------------- |
+| `npm run dev`     | Runs server (watch mode) and client together        |
+| `npm test`        | Runs all workspace tests                            |
+| `npm run lint`    | ESLint + Prettier check                             |
+| `npm run format`  | Prettier write                                      |
+| `npm run latency` | WebSocket delivery latency (server must be running) |
 
 CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
 
@@ -129,3 +159,14 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
   - Balls are capped at 1000 per call so a long-running demo cannot return an unbounded list.
   - The `{ matchId: 1, seq: 1 }` index serves both the filter and the sort. A test checks this with
     `explain()`.
+- **2026-12-21 — WebSocket hub.** CLAUDE.md's "WebSocket hub and reconnect" section was not
+  available, so these are assumptions to confirm:
+  - The message types and close codes are as in the table above.
+  - `token` is optional: watching is public. An invalid token is rejected with 4401, and a valid one
+    is attached to the connection for later features (chat).
+  - A `since` beyond the latest ball is clamped to the latest one. Otherwise a client holding a seq
+    from an older database would treat every new ball as a duplicate and never receive it.
+  - A slow client is terminated at 1 MB of `bufferedAmount` instead of having messages dropped.
+    Reconnecting with `since` gives it a complete feed again.
+  - The ring buffer lives in the room, so it starts empty when the first client joins. Until it
+    fills, catch-up comes from the DB.

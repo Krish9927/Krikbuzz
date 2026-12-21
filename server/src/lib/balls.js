@@ -18,3 +18,21 @@ export function ballsSince(matchId, since) {
     .limit(BALLS_LIMIT)
     .lean();
 }
+
+/** Every ball with seq > since (pages through BALLS_LIMIT at a time). */
+export async function allBallsSince(matchId, since) {
+  const all = [];
+  for (let after = since; ;) {
+    const page = await ballsSince(matchId, after);
+    all.push(...page);
+    if (page.length < BALLS_LIMIT) return all;
+    after = page.at(-1).seq;
+  }
+}
+
+/** Balls with after < seq < before, ascending (used to fill a gap). */
+export function ballsBetween(matchId, after, before) {
+  return Ball.find({ matchId, seq: { $gt: after, $lt: before } }, { _id: 0, __v: 0 })
+    .sort({ seq: 1 })
+    .lean();
+}

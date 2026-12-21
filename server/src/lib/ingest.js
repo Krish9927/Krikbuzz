@@ -52,7 +52,12 @@ export async function ingestBall(matchId, outcome) {
     const stored = toBallJson(doc);
     getHub().publish(
       matchId,
-      JSON.stringify({ type: 'ball', ball: stored, match: matchSummary(updated) }),
+      JSON.stringify({
+        type: 'ball',
+        ball: stored,
+        match: matchSummary(updated),
+        serverTs: Date.now(), // lets clients measure delivery latency
+      }),
     );
     return { ball: stored, match: updated };
   }
