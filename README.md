@@ -31,9 +31,18 @@ or check directly: `curl http://localhost:4000/api/health` → `{"status":"ok"}`
 
 CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
 
+## Branching
+
+- `main` is production. It only receives release merges from `develop`.
+- `develop` is the integration branch. Every feature branch is created from `develop`
+  and merged back into it through a pull request.
+- Branch names follow the plan: `feat/...`, `chore/...`, `docs/...`.
+
 ## Decisions
 
 - **2026-12-21 — CLAUDE.md is not in the repo yet.** `.env.example` holds only the
   variables the scaffold uses (`PORT`, `NODE_ENV`, `VITE_API_URL`). Add the rest of the
   CLAUDE.md variables once the spec is committed.
 - `Readme.md` was renamed to `README.md`.
+- **2026-12-21 — `main` is production.** Feature PRs target `develop`, and `develop` is
+  merged into `main` to release.
