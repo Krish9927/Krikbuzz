@@ -1,18 +1,29 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client.js';
+import { useAuth } from '../auth/AuthContext.jsx';
 import { useMatchSocket } from '../hooks/useMatchSocket.js';
+import { useMatchActivity } from '../hooks/useMatchActivity.js';
 import { ErrorState, SkeletonList } from '../components/States.jsx';
-import { MatchCentre } from '../match/MatchCentre.jsx';
+import { BallFeed, MatchCentre } from '../match/MatchCentre.jsx';
+import { Tabs } from '../match/Tabs.jsx';
+import { PredictPanel, ResultToast } from '../match/PredictPanel.jsx';
+import { LeaderboardPanel } from '../match/LeaderboardPanel.jsx';
+import { ChatPanel } from '../match/ChatPanel.jsx';
+import { AskPanel } from '../match/AskPanel.jsx';
+import { SimulatorControls } from '../match/SimulatorControls.jsx';
+import { nextOverToPredict, overInProgress } from '../match/score.js';
 
 /** How many recent balls to load when opening a match. */
 const HISTORY = 60;
 
 export function MatchPage() {
   const { id } = useParams();
+  const { token, user } = useAuth();
   const [since, setSince] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  const [tab, setTab] = useState('commentary');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -26,12 +37,59 @@ export function MatchPage() {
     return () => controller.abort();
   }, [id, attempt]);
 
-  const feed = useMatchSocket(since === null ? null : id, { initialSince: since ?? 0 });
+  const activity = useMatchActivity(id, token);
+  const feed = useMatchSocket(since === null ? null : id, {
+    initialSince: since ?? 0,
+    onMessage: activity.onMessage,
+  });
 
   const retry = () => {
     setLoadError(null);
     setAttempt((n) => n + 1);
   };
+
+  const tabs = feed.match && [
+    { id: 'commentary', label: 'Commentary', panel: <BallFeed balls={feed.balls} /> },
+    {
+      id: 'predict',
+      label: 'Predict',
+      panel: (
+        <PredictPanel
+          next={nextOverToPredict(feed.match, feed.balls)}
+          inProgress={overInProgress(feed.match, feed.balls)}
+          picks={activity.picks}
+          onPredict={activity.predict}
+          user={user}
+        />
+      ),
+    },
+    {
+      id: 'board',
+      label: 'Board',
+      panel: (
+        <LeaderboardPanel
+          rows={activity.board}
+          error={activity.boardError}
+          onRetry={activity.reloadBoard}
+          userId={user?.id}
+        />
+      ),
+    },
+    {
+      id: 'chat',
+      label: 'Chat',
+      panel: (
+        <ChatPanel
+          messages={activity.chat}
+          loadError={activity.chatError}
+          onRetry={activity.reloadChat}
+          onSend={activity.sendChat}
+          user={user}
+        />
+      ),
+    },
+    { id: 'ask', label: 'Ask', panel: <AskPanel matchId={id} token={token} user={user} /> },
+  ];
 
   return (
     <main className="page page-wide">
@@ -45,7 +103,16 @@ export function MatchPage() {
       ) : !feed.match ? (
         <SkeletonList count={3} label="Loading match" />
       ) : (
-        <MatchCentre feed={feed} />
+        <MatchCentre
+          feed={feed}
+          notices={
+            <>
+              <ResultToast toast={activity.toast} onDismiss={activity.dismissToast} />
+              {user?.role === 'admin' && <SimulatorControls matchId={id} token={token} />}
+            </>
+          }
+          aside={<Tabs label="Match" tabs={tabs} selected={tab} onSelect={setTab} />}
+        />
       )}
     </main>
   );

@@ -1,0 +1,156 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api } from '../api/client.js';
+import { overKey, pointsFor } from '../match/score.js';
+
+const CHAT_KEEP = 100;
+
+/** Adds messages, skipping ids we already have, oldest first, at most CHAT_KEEP. */
+function mergeChat(current, incoming) {
+  const seen = new Set(current.map((m) => m.id));
+  const added = incoming.filter((m) => !seen.has(m.id));
+  if (added.length === 0) return current;
+  return [...current, ...added]
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+    .slice(-CHAT_KEEP);
+}
+
+const emptyActivity = (key) => ({
+  key,
+  board: null, // leaderboard rows, null until loaded
+  boardError: null,
+  chat: null, // messages oldest first, null until loaded
+  chatError: null,
+  picks: {}, // overKey -> { bucket, status: 'saved' | 'locked' | 'duplicate' }
+  toast: null, // result of a scored over I predicted
+});
+
+/**
+ * Everything on the match page besides the ball feed: leaderboard, chat and my predictions.
+ *
+ * Feed it every socket message through onMessage. On each 'live' (first connect and every
+ * reconnect) it reloads the leaderboard and chat history, so events missed while offline are
+ * filled in; 'leaderboard' and 'chat' events then keep them current.
+ */
+export function useMatchActivity(matchId, token) {
+  const [state, setState] = useState(() => emptyActivity(matchId));
+  const update = useCallback(
+    (fn) => setState((s) => fn(s.key === matchId ? s : emptyActivity(matchId))),
+    [matchId],
+  );
+  const current = state.key === matchId ? state : emptyActivity(matchId);
+
+  // Read by onMessage (an event handler) to work out the result toast.
+  const picksRef = useRef(current.picks);
+  useEffect(() => {
+    picksRef.current = current.picks;
+  });
+  // Bumped by every leaderboard event, so an older fetch cannot overwrite a newer event.
+  const boardVersion = useRef(0);
+
+  const loadBoard = useCallback(() => {
+    const version = ++boardVersion.current;
+    api(`/api/matches/${matchId}/leaderboard`)
+      .then(({ leaderboard }) => {
+        if (boardVersion.current === version) {
+          update((s) => ({ ...s, board: leaderboard, boardError: null }));
+        }
+      })
+      .catch((err) => update((s) => ({ ...s, boardError: err.message })));
+  }, [matchId, update]);
+
+  const loadChat = useCallback(() => {
+    api(`/api/matches/${matchId}/chat`)
+      .then(({ messages }) =>
+        update((s) => ({ ...s, chat: mergeChat(s.chat ?? [], messages), chatError: null })),
+      )
+      .catch((err) => update((s) => ({ ...s, chatError: err.message })));
+  }, [matchId, update]);
+
+  const onMessage = useCallback(
+    (msg) => {
+      switch (msg.type) {
+        case 'live':
+          loadBoard();
+          loadChat();
+          break;
+        case 'chat':
+          update((s) => ({ ...s, chat: mergeChat(s.chat ?? [], [msg.message]) }));
+          break;
+        case 'leaderboard': {
+          boardVersion.current += 1;
+          const pick = picksRef.current[overKey(msg.over)];
+          const toast = pick?.bucket
+            ? {
+                ...msg.over,
+                bucket: pick.bucket,
+                points: pointsFor(pick.bucket, msg.over.actualBucket),
+                at: Date.now(),
+              }
+            : null;
+          update((s) => ({
+            ...s,
+            board: msg.leaderboard,
+            boardError: null,
+            toast: toast ?? s.toast,
+          }));
+          break;
+        }
+        default:
+          break;
+      }
+    },
+    [loadBoard, loadChat, update],
+  );
+
+  /** Posts a chat message; throws ApiError (429, 422, 400, 401...) for the composer to show. */
+  const sendChat = useCallback(
+    async (text) => {
+      const { message } = await api(`/api/matches/${matchId}/chat`, {
+        method: 'POST',
+        body: { text },
+        token,
+      });
+      update((s) => ({ ...s, chat: mergeChat(s.chat ?? [], [message]) }));
+    },
+    [matchId, token, update],
+  );
+
+  /** Predicts `bucket` for `target` ({ cycle, innings, over }). Throws ApiError except for 409. */
+  const predict = useCallback(
+    async (target, bucket) => {
+      const key = overKey(target);
+      const setPick = (pick) => update((s) => ({ ...s, picks: { ...s.picks, [key]: pick } }));
+      try {
+        await api(`/api/matches/${matchId}/predictions`, {
+          method: 'POST',
+          body: { innings: target.innings, over: target.over, bucket },
+          token,
+        });
+        setPick({ bucket, status: 'saved' });
+      } catch (err) {
+        if (err.status === 409 && err.code === 'DUPLICATE')
+          setPick({ bucket: null, status: 'duplicate' });
+        else if (err.status === 409) setPick({ bucket: null, status: 'locked' });
+        else throw err;
+      }
+    },
+    [matchId, token, update],
+  );
+
+  const dismissToast = useCallback(() => update((s) => ({ ...s, toast: null })), [update]);
+
+  return {
+    board: current.board,
+    boardError: current.boardError,
+    reloadBoard: loadBoard,
+    chat: current.chat,
+    chatError: current.chatError,
+    reloadChat: loadChat,
+    sendChat,
+    picks: current.picks,
+    predict,
+    toast: current.toast,
+    dismissToast,
+    onMessage,
+  };
+}
