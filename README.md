@@ -177,12 +177,12 @@ extrasRuns, wicket, scoreAfter`. It has no team names, players, other balls, cha
 React + Vite in `client/`, mobile first. Run it with `npm run dev`, which starts the server too.
 Vite proxies `/api` and `/ws` to `VITE_API_URL`.
 
-| Route          | Screen                                                    |
-| -------------- | --------------------------------------------------------- |
-| `/`            | Match list: LIVE badge, score, target or result           |
-| `/login`       | Log in                                                    |
-| `/signup`      | Sign up (name optional)                                   |
-| `/matches/:id` | Connection status, score and recent balls (expanded next) |
+| Route          | Screen                                          |
+| -------------- | ----------------------------------------------- |
+| `/`            | Match list: LIVE badge, score, target or result |
+| `/login`       | Log in                                          |
+| `/signup`      | Sign up (name optional)                         |
+| `/matches/:id` | Match centre (below)                            |
 
 - **Auth** (`src/auth/AuthContext.jsx`): `{ token, user }` lives in React state and is mirrored to
   `localStorage`, so a reload stays logged in. A stored token is checked against `/api/me` and
@@ -203,9 +203,28 @@ Vite proxies `/api` and `/ws` to `VITE_API_URL`.
   - after an unexpected close, reconnects with exponential backoff and jitter: a delay between
     half and all of `min(15 s, 0.5 s × 2^attempt)`, reset once live again
   - does not retry on 4400, 4401 or 4404
-  - returns `{ status: 'connecting' | 'live' | 'reconnecting' | 'error', match, balls, lastSeq, error }`
-- **Tests:** `npm test -w client` runs Vitest with jsdom and Testing Library. The socket hook is
-  tested against a mock WebSocket, including reconnecting with `since`.
+  - returns `{ status: 'connecting' | 'live' | 'reconnecting' | 'error', match, balls, lastSeq, error, caughtUp }`
+  - `caughtUp` is `{ count, at }` when a dropped connection comes back live after replaying
+    `count` missed balls. It is not set for the history loaded on the first connect.
+- **Match centre** (`src/match/`, `MatchCentre.jsx` for the UI, `score.js` for the pure helpers):
+  - **Scoreboard:** batting team, runs/wickets, overs, run rate, striker and bowler, and target with
+    "need N off B" when chasing. It reads the latest ball's `scoreAfter` while that ball belongs to
+    the innings in progress, and otherwise the match summary (no ball yet, new innings, new cycle).
+  - **This over:** one chip per delivery: `•` dot, runs, `4`, `6`, `W`, `Wd` (or `3Wd`), `Nb`,
+    `2b`, `1lb`. Each chip has a screen-reader label ("Wide", "Dot ball").
+  - **Ball by ball:** newest first, the latest 60. Each ball shows its commentary once the
+    `commentary` event for its `seq` arrives, and a plain description until then.
+  - **Connection pill:** Connecting / Live / Reconnecting / Disconnected.
+  - **Caught-up banner:** "Back online — caught up on N missed balls". It can be dismissed and
+    hides itself after 8 s.
+  - **Screen readers:** a visually hidden `aria-live="polite"` region announces the score, at most
+    once every 10 s, always ending on the latest score.
+  - **Layout:** one column from 320 px; from 48rem the scoreboard and this over sit in a sticky left
+    column beside the feed.
+- **Tests:** `npm test -w client` runs Vitest with jsdom and Testing Library. The socket hook and
+  the match centre are tested against a mock WebSocket: reconnecting with `since`, the score
+  following each ball, commentary landing on the right ball, late duplicates being ignored, the
+  caught-up banner and the throttled announcer.
 
 ## Scripts (run from the repo root)
 
@@ -344,3 +363,13 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
   - The match list is public; logging in is only needed to post later (predict, chat, ask).
   - Opening a match loads the last 60 balls (`since = lastSeq - 60`), not the whole looping history.
   - The socket keeps the latest 300 balls in memory.
+- **2026-12-22 — Match centre.**
+  - The scoreboard trusts the newest ball's `scoreAfter` over the match summary, because it is
+    exactly the score after that ball. It falls back to the summary when that ball is from an
+    earlier innings or cycle, so a new innings starts at 0/0 straight away.
+  - "Striker" is the batter on strike for the latest delivery (the ball's `batter`). The server
+    does not send the next striker after an over or a wicket, so the name changes on the next ball.
+  - Score announcements are throttled to one every 10 s (trailing, so the last score is always
+    read). A 2–3 s ball interval would otherwise talk over the user.
+  - The caught-up banner appears only after a dropped connection, not for the history loaded when
+    the page opens.

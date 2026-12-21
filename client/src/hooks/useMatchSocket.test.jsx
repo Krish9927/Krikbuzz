@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { useMatchSocket, backoffDelay } from './useMatchSocket.js';
 import { MockWebSocket, ball } from '../test/MockWebSocket.js';
 
@@ -200,5 +200,47 @@ describe('backoffDelay', () => {
       expect(backoffDelay(attempt, { random: () => 0 })).toBe(cap / 2);
       expect(backoffDelay(attempt, { random: () => 0.999999 })).toBeCloseTo(cap, -1);
     }
+  });
+});
+
+describe('useMatchSocket feed details', () => {
+  describe('caughtUp', () => {
+    it('is not set for the history loaded on the first connect', () => {
+      const { result } = renderHook(() => useMatchSocket('demo', opts()));
+      goLive(MockWebSocket.last, [ball(1), ball(2)]);
+      expect(result.current.caughtUp).toBeNull();
+    });
+
+    it('counts the missed balls replayed after a drop', () => {
+      const { result } = renderHook(() => useMatchSocket('demo', opts()));
+      goLive(MockWebSocket.last, [ball(1)]);
+      MockWebSocket.last.serverClose(1006);
+      act(() => vi.advanceTimersByTime(1000));
+      goLive(MockWebSocket.last, [ball(1), ball(2), ball(3), ball(4)]); // 1 is a duplicate
+      expect(result.current.caughtUp).toMatchObject({ count: 3 });
+    });
+
+    it('is not set when nothing was missed during the drop', () => {
+      const { result } = renderHook(() => useMatchSocket('demo', opts()));
+      goLive(MockWebSocket.last, [ball(1)]);
+      MockWebSocket.last.serverClose(1006);
+      act(() => vi.advanceTimersByTime(1000));
+      goLive(MockWebSocket.last, []);
+      expect(result.current.status).toBe('live');
+      expect(result.current.caughtUp).toBeNull();
+    });
+  });
+
+  it('attaches commentary to the ball with the same seq', () => {
+    const { result } = renderHook(() => useMatchSocket('demo', opts()));
+    const ws = MockWebSocket.last;
+    goLive(ws, [ball(1), ball(2), ball(3)]);
+    ws.serverSend({ type: 'commentary', seq: 2, commentary: { text: 'Driven!', source: 'llm' } });
+    ws.serverSend({ type: 'commentary', seq: 99, commentary: { text: 'Nope', source: 'llm' } });
+    expect(result.current.balls.map((b) => b.commentary?.text ?? null)).toEqual([
+      null,
+      'Driven!',
+      null,
+    ]);
   });
 });
