@@ -1,6 +1,14 @@
 import { Match } from '../models/Match.js';
-import { createInnings } from './scoring.js';
+import { createInnings, oversString } from './scoring.js';
 import { getHub } from '../realtime/hub.js';
+
+/** The demo match the simulator plays. GET /api/matches always includes it. */
+export const DEMO_MATCH = {
+  id: 'demo',
+  title: 'Harbour Hawks vs Desert Falcons',
+  teams: ['Harbour Hawks', 'Desert Falcons'],
+  maxOvers: 20,
+};
 
 function freshInnings(teams, maxOvers) {
   return [{ battingTeam: teams[0], bowlingTeam: teams[1], state: createInnings({ maxOvers }) }];
@@ -61,5 +69,36 @@ export function matchSummary(match) {
     })),
     result: match.result,
     lastSeq: match.lastSeq,
+  };
+}
+
+/** All matches for the list screen, demo first, then the most recently updated. */
+export async function listMatches() {
+  await ensureMatch(DEMO_MATCH); // recreate it if the database was wiped
+  const matches = await Match.find().sort({ updatedAt: -1 }).lean();
+  const isDemo = (m) => m._id === DEMO_MATCH.id;
+  return [...matches.filter(isDemo), ...matches.filter((m) => !isDemo(m))].map(matchListItem);
+}
+
+/** One row of GET /api/matches, with the score of the innings in progress. */
+export function matchListItem(match) {
+  const innings = match.innings[match.currentInnings];
+  const { state } = innings;
+  return {
+    id: match._id,
+    title: match.title,
+    teams: match.teams,
+    status: match.status,
+    cycle: match.cycle,
+    result: match.result,
+    lastSeq: match.lastSeq,
+    score: {
+      innings: match.currentInnings + 1,
+      battingTeam: innings.battingTeam,
+      runs: state.runs,
+      wickets: state.wickets,
+      overs: oversString(state.legalBalls),
+      target: state.target,
+    },
   };
 }
