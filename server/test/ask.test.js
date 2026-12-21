@@ -163,7 +163,10 @@ describe('POST /api/matches/:id/ask', () => {
     const res = await ask('Who is the top scorer?');
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ answer: 'Hawk A is the top scorer with 14 runs off 5 balls.' });
+    expect(res.body).toEqual({
+      answer: 'Hawk A is the top scorer with 14 runs off 5 balls.',
+      refused: false,
+    });
 
     // The LLM got the strict prompt and exactly { question, facts }.
     const { system, prompt, temperature } = llm.complete.mock.calls[0][0];
@@ -178,7 +181,10 @@ describe('POST /api/matches/:id/ask', () => {
 
   it('rejects an answer with an invented number', async () => {
     setLlm(llmSaying('Hawk A has scored 99 runs so far.'));
-    expect((await ask('How many has Hawk A scored?')).body).toEqual({ answer: REFUSAL });
+    expect((await ask('How many has Hawk A scored?')).body).toEqual({
+      answer: REFUSAL,
+      refused: true,
+    });
   });
 
   it('rejects numbers produced by arithmetic the facts do not contain', async () => {
@@ -188,9 +194,9 @@ describe('POST /api/matches/:id/ask', () => {
 
   it('refuses an out-of-scope question when the LLM says CANNOT_ANSWER', async () => {
     setLlm(llmSaying('CANNOT_ANSWER'));
-    expect((await ask('Will it rain?')).body).toEqual({ answer: REFUSAL });
+    expect((await ask('Will it rain?')).body).toEqual({ answer: REFUSAL, refused: true });
     setLlm(llmSaying('  CANNOT_ANSWER.  '));
-    expect((await ask('Will it rain?')).body).toEqual({ answer: REFUSAL });
+    expect((await ask('Will it rain?')).body).toEqual({ answer: REFUSAL, refused: true });
   });
 
   it('LLM down: uses the regex fallback with numbers from the DB', async () => {
@@ -213,7 +219,7 @@ describe('POST /api/matches/:id/ask', () => {
 
   it('LLM down and out of scope: the fallback refuses', async () => {
     setLlm(downLlm());
-    expect((await ask('Will it rain?')).body).toEqual({ answer: REFUSAL });
+    expect((await ask('Will it rain?')).body).toEqual({ answer: REFUSAL, refused: true });
   });
 
   it('401 without a token, 400 for a bad question, 404 for an unknown match', async () => {
