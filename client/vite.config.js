@@ -17,6 +17,9 @@ export default defineConfig(({ mode }) => {
     test: {
       environment: 'jsdom',
       setupFiles: ['./src/test/setup.js'],
+      // The first test of a file also pays for jsdom and module warm-up; on a busy machine that
+      // can pass 5 s. Same limit as the server: fail on real hangs, not slowness.
+      testTimeout: 15_000,
     },
   };
 });
