@@ -15,6 +15,9 @@ import {
 } from '../lib/predictions.js';
 import { postChat, chatHistory, parseLimit, ChatError, MAX_CHAT_CHARS } from '../lib/chat.js';
 import { getConfig } from '../config.js';
+import { buildFacts } from '../lib/facts.js';
+import { askMatch } from '../ai/ask.js';
+import { createRateLimiter } from '../lib/rateLimit.js';
 
 const simulateSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start') }),
@@ -41,7 +44,40 @@ const chatSchema = z.object({
     .refine((t) => [...t].length <= MAX_CHAT_CHARS, `At most ${MAX_CHAT_CHARS} characters`),
 });
 
+const askSchema = z.object({ question: z.string().trim().min(1).max(300) });
+
+/** 10 questions per minute per user (across matches). */
+export const askLimiter = createRateLimiter({ limit: 10, windowMs: 60_000 });
+
 export const matchesRouter = Router();
+
+matchesRouter.post('/:id/ask', requireAuth, async (req, res) => {
+  const parsed = askSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    const details = parsed.error.issues.map((i) => ({
+      path: i.path.join('.'),
+      message: i.message,
+    }));
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Invalid request body', details);
+  }
+  if (!(await Match.exists({ _id: req.params.id }))) {
+    return sendError(res, 404, 'NOT_FOUND', 'Match not found');
+  }
+  const limit = askLimiter.hit(req.userId);
+  if (!limit.allowed) {
+    res.set('Retry-After', String(limit.retryAfterSec));
+    return sendError(res, 429, 'RATE_LIMITED', 'Too many questions, try again soon');
+  }
+
+  const facts = await buildFacts(req.params.id);
+  const { answer, source } = await askMatch({
+    question: parsed.data.question,
+    facts,
+    timeoutMs: getConfig().askTimeoutMs,
+  });
+  console.log(`[ask] ${req.params.id} source=${source}`);
+  res.json({ answer });
+});
 
 matchesRouter.post('/:id/chat', requireAuth, async (req, res) => {
   const parsed = chatSchema.safeParse(req.body ?? {});

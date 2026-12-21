@@ -15,6 +15,7 @@ export function getConfig() {
     geminiApiKey: process.env.GEMINI_API_KEY || undefined,
     geminiModel: process.env.GEMINI_MODEL || undefined,
     llmTimeoutMs: Number(process.env.LLM_TIMEOUT_MS) || 2000,
+    askTimeoutMs: Number(process.env.ASK_TIMEOUT_MS) || 5000,
     llmModerationTimeoutMs: Number(process.env.LLM_MODERATION_TIMEOUT_MS) || 1500,
     bcryptRounds: process.env.NODE_ENV === 'test' ? 4 : 10,
   };
