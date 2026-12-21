@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
   ballChip,
+  charCount,
+  nextOverToPredict,
+  overInProgress,
+  pointsFor,
   currentScore,
   describeBall,
   legalBallsFrom,
@@ -138,5 +142,45 @@ describe('describeBall / scoreAnnouncement', () => {
       'Harbour Hawks 9 for 1 after 0.3 overs. Need 11 from 9 balls.',
     );
     expect(scoreAnnouncement(null)).toBe('');
+  });
+});
+
+describe('predictions helpers', () => {
+  it('scores 10 / 3 / 0 like the server', () => {
+    expect(pointsFor('6-10', '6-10')).toBe(10);
+    expect(pointsFor('0-5', '6-10')).toBe(3);
+    expect(pointsFor('11+', '6-10')).toBe(3);
+    expect(pointsFor('0-5', '11+')).toBe(0);
+  });
+
+  it('offers the first over before any ball, then the over after the latest ball', () => {
+    expect(nextOverToPredict(summary(), [])).toEqual({ cycle: 1, innings: 1, over: 0 });
+    expect(nextOverToPredict(summary(), [delivery(2, { over: 0, ball: 2 })])).toMatchObject({
+      over: 1,
+    });
+    expect(overInProgress(summary(), [delivery(2, { over: 0, ball: 2 })])).toEqual({
+      cycle: 1,
+      innings: 1,
+      over: 0,
+    });
+    expect(overInProgress(summary(), [])).toBeNull();
+  });
+
+  it('has nothing to offer in the last over or once the match is over', () => {
+    expect(nextOverToPredict(summary(), [delivery(8, { over: 1, ball: 2 })])).toBeNull(); // maxOvers 2
+    expect(nextOverToPredict(summary({ status: 'completed' }), [])).toBeNull();
+  });
+
+  it('starts the chase at over 0 of innings 2', () => {
+    const match = summary({ currentInnings: 1 });
+    expect(nextOverToPredict(match, [delivery(12, { over: 1, ball: 6 })])).toEqual({
+      cycle: 1,
+      innings: 2,
+      over: 0,
+    });
+  });
+
+  it('counts code points', () => {
+    expect(charCount('Six! 🏏')).toBe(6);
   });
 });

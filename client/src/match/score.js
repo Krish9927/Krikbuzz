@@ -116,3 +116,43 @@ export function scoreAnnouncement(score) {
   const base = `${score.battingTeam} ${score.runs} for ${score.wickets} after ${score.overs} overs.`;
   return score.target === null ? base : `${base} Need ${score.need} from ${score.ballsLeft} balls.`;
 }
+
+// ---- Predictions -------------------------------------------------------------------
+// Same rules as the server (server/src/lib/scoring.js): buckets of over runs, extras included.
+
+export const BUCKETS = ['0-5', '6-10', '11+'];
+export const POINTS_EXACT = 10;
+export const POINTS_ADJACENT = 3;
+
+/** 10 for the right bucket, 3 for the one next to it, 0 otherwise. */
+export function pointsFor(picked, actual) {
+  const distance = Math.abs(BUCKETS.indexOf(picked) - BUCKETS.indexOf(actual));
+  if (distance === 0) return POINTS_EXACT;
+  return distance === 1 ? POINTS_ADJACENT : 0;
+}
+
+/** Identifies one over of one cycle: "cycle:innings:over" (innings 1-based, over 0-based). */
+export const overKey = ({ cycle, innings, over }) => `${cycle}:${innings}:${over}`;
+
+/**
+ * The over a fan can predict now: the one after the latest ball's over (or the first over
+ * when the innings has no ball yet). null when the match is over or the innings is in its
+ * last over. Returns { cycle, innings, over }.
+ */
+export function nextOverToPredict(match, balls) {
+  if (!match || match.status === 'completed') return null;
+  const latest = latestBallOfInnings(match, balls);
+  const legal = match.innings[match.currentInnings].state.legalBalls ?? 0;
+  const over = latest ? latest.over + 1 : Math.floor((legal + 5) / 6);
+  if (over >= match.maxOvers) return null;
+  return { cycle: match.cycle, innings: match.currentInnings + 1, over };
+}
+
+/** The over in progress (has balls), or null. */
+export function overInProgress(match, balls) {
+  const latest = latestBallOfInnings(match, balls);
+  return latest ? { cycle: latest.cycle, innings: latest.innings, over: latest.over } : null;
+}
+
+/** Code points, so an emoji counts as one character (as the server counts). */
+export const charCount = (text) => [...text].length;
