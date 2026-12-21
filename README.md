@@ -66,8 +66,9 @@ messages (default 50, at most 100), oldest first. A message goes through these s
    first: lowercase, accents stripped, leetspeak (`0→o`, `1→i`, `@→a`, `$→s`…), separators such as
    `f.u.c.k` removed, repeated letters collapsed. Short terms like `ass` only match whole words, so
    "class" and "pass" are fine.
-3. **LLM classifier:** `llm.classifyAbuse(text)` from `server/src/lib/llm.js`, a fake until the AI
-   branch. If it takes longer than `LLM_MODERATION_TIMEOUT_MS` (default 1500) or fails, the local
+3. **LLM classifier:** `llm.classifyAbuse(text)` from `server/src/ai/llm.js`. It asks the model
+   for one word, `ABUSIVE` or `OK`, with the message inside `<message>` tags. Any other answer
+   counts as a failure. If it takes longer than `LLM_MODERATION_TIMEOUT_MS` (default 1500) or fails, the local
    verdict stands.
 
 A blocked message gets `422 MESSAGE_BLOCKED` with `details: [{ reason: "blocklist" | "classifier" }]`.
@@ -105,6 +106,27 @@ in order: all catch-up balls first, then live ones.
   reconnect with `since`. Every 20 s the server pings, and terminates clients that did not answer
   the previous ping.
 - **Latency:** `npm run latency -- --clients 50 --balls 30` prints p50/p95/max from `serverTs`.
+
+## AI
+
+`server/src/ai/llm.js` calls Groq's OpenAI-compatible chat API first and Gemini second. Each
+provider request is aborted after `LLM_TIMEOUT_MS`, and there are no retries. It returns text or
+throws. With no API keys it throws at once, so every caller drops to its fallback.
+
+**Commentary** (`server/src/ai/commentary.js`):
+
+- The prompt holds only that ball's fields: `label, innings, isLegal, extra, runs, batterRuns,
+extrasRuns, wicket, scoreAfter`. It has no team names, players, other balls, chat or users.
+- The output is cleaned to one line of at most 20 words.
+- `ingestBall` publishes the ball, then hands it to a queue without waiting. The queue runs at most
+  2 LLM calls at once and keeps at most 20 balls waiting. Past that, the oldest waiting balls skip
+  the LLM.
+- If the LLM has not answered within 2.5 s, fails or returns nothing, the ball gets a
+  deterministic template line (for example `4.2: FOUR! Raced away to the boundary. Score 38/1.`).
+- The line is stored on the ball as `commentary: { text, source: "llm" | "template" }` and sent as
+  a `commentary` WebSocket event. So `/balls` and catch-up include it too.
+- A test hangs the LLM for 10 s and checks that every ball still reaches a WebSocket client within
+  500 ms. The commentary arrives later, as templates.
 
 ## Live feed internals
 
@@ -225,3 +247,15 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
   - Chat history is public, like the rest of the match. Only posting needs a login.
   - Names shown in chat are the user's name, or `Fan <last 4 of id>` (the same helper as the
     leaderboard). Emails are never exposed.
+- **2026-12-22 — AI commentary.** These are assumptions to confirm:
+  - `LLM_TIMEOUT_MS` (default 2000) applies to each provider request, so Groq then Gemini can take
+    up to twice that. Callers set their own overall limits: 2.5 s for commentary and
+    `LLM_MODERATION_TIMEOUT_MS` for chat.
+  - Balls dropped from a full commentary queue get the template straight away, so every ball still
+    has a line.
+  - Default models are `llama-3.1-8b-instant` (Groq) and `gemini-2.5-flash` (Gemini). Both can be
+    changed with `GROQ_MODEL` / `GEMINI_MODEL`.
+  - The commentary queue is created at boot and is off in tests unless a test turns it on.
+- **2026-12-22 — Test database.** All test files share one in-memory MongoDB (vitest
+  `globalSetup`), each with its own database, and the per-test timeout is 15 s. Seven parallel
+  `mongod` processes made the suite slow and flaky on a busy disk.
