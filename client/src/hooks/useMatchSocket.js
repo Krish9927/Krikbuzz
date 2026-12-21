@@ -21,6 +21,7 @@ const emptyFeed = (key) => ({
   balls: [],
   lastSeq: 0,
   error: null,
+  caughtUp: null,
 });
 
 /**
@@ -30,6 +31,8 @@ const emptyFeed = (key) => ({
  *   and every reconnect asks for since=<that seq>, so nothing is missed or repeated.
  * - On an unexpected close it reconnects with exponential backoff and jitter.
  * - status: 'connecting' | 'live' | 'reconnecting' | 'error'
+ * - caughtUp: { count, at } after a dropped connection comes back live having replayed `count`
+ *   missed balls (not set for the history loaded on the first connect).
  *
  * Options: initialSince (where the first connect starts), token, maxBalls (kept in memory), onMessage
  * (every server message, for features like chat), and test hooks WebSocketImpl, url, random,
@@ -69,6 +72,8 @@ export function useMatchSocket(matchId, options = {}) {
     let timer = null;
     let attempt = 0;
     let disposed = false;
+    let dropped = false; // has this feed lost its connection at least once?
+    let replayed = 0; // missed balls replayed on the current connection
     lastSeqRef.current = initialSince;
 
     /** Updates this feed's state, starting fresh if the stored state is for another feed. */
@@ -84,6 +89,7 @@ export function useMatchSocket(matchId, options = {}) {
           const { seq } = msg.ball;
           if (seq <= lastSeqRef.current) break; // dedupe: already have it
           lastSeqRef.current = seq;
+          if (msg.replay) replayed += 1;
           update((s) => ({
             ...s,
             balls: [...s.balls, msg.ball].slice(-maxBalls),
@@ -94,10 +100,19 @@ export function useMatchSocket(matchId, options = {}) {
         }
         case 'live':
           attempt = 0; // healthy again: next outage starts from the base delay
-          update((s) => ({ ...s, status: 'live', error: null }));
+          {
+            const missed = dropped ? replayed : 0;
+            update((s) => ({
+              ...s,
+              status: 'live',
+              error: null,
+              caughtUp: missed > 0 ? { count: missed, at: Date.now() } : s.caughtUp,
+            }));
+          }
           break;
         case 'commentary':
-          setState((s) => ({
+          // Attach to the ball with that seq; a ball we don't hold (yet) just ignores it.
+          update((s) => ({
             ...s,
             balls: s.balls.map((b) =>
               b.seq === msg.seq ? { ...b, commentary: msg.commentary } : b,
@@ -114,6 +129,7 @@ export function useMatchSocket(matchId, options = {}) {
     };
 
     const connect = () => {
+      replayed = 0;
       const params = new URLSearchParams({ matchId, since: String(lastSeqRef.current) });
       if (token) params.set('token', token);
       ws = new WebSocketImpl(`${url ?? wsUrl()}?${params}`);
@@ -136,6 +152,7 @@ export function useMatchSocket(matchId, options = {}) {
           }));
           return;
         }
+        dropped = true;
         const delay = backoffDelay(attempt, backoffRef.current);
         attempt += 1;
         update((s) => ({ ...s, status: 'reconnecting' }));
@@ -157,6 +174,7 @@ export function useMatchSocket(matchId, options = {}) {
     match: current.match,
     balls: current.balls,
     error: current.error,
+    caughtUp: current.caughtUp,
     lastSeq: matchId ? Math.max(current.lastSeq, initialSince) : 0,
   };
 }
