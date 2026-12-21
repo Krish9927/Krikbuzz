@@ -8,6 +8,35 @@ export const DEMO_MATCH = {
   title: 'Harbour Hawks vs Desert Falcons',
   teams: ['Harbour Hawks', 'Desert Falcons'],
   maxOvers: 20,
+  // Invented players, in batting order. The last five bowl.
+  squads: {
+    'Harbour Hawks': [
+      'Arin Vale',
+      'Kabir Moss',
+      'Tejas Rook',
+      'Ishan Pike',
+      'Rohan Delt',
+      'Milan Shore',
+      'Varun Keel',
+      'Neel Brask',
+      'Omkar Tide',
+      'Sahil Fenn',
+      'Yash Corrow',
+    ],
+    'Desert Falcons': [
+      'Dev Marlow',
+      'Aakash Dune',
+      'Pranav Sable',
+      'Ritvik Haze',
+      'Zubin Crest',
+      'Harsh Ember',
+      'Kunal Drift',
+      'Siddh Mirage',
+      'Tarun Flint',
+      'Anay Quill',
+      'Lakshay Torr',
+    ],
+  },
 };
 
 function freshInnings(teams, maxOvers) {
@@ -15,19 +44,29 @@ function freshInnings(teams, maxOvers) {
 }
 
 /** Creates the match if it does not exist. Returns the stored match. */
-export async function ensureMatch({ id, title, teams, maxOvers = 20 }) {
-  return Match.findOneAndUpdate(
+export async function ensureMatch({ id, title, teams, maxOvers = 20, squads = null }) {
+  const match = await Match.findOneAndUpdate(
     { _id: id },
     {
       $setOnInsert: {
         title,
         teams,
         maxOvers,
+        squads,
         innings: freshInnings(teams, maxOvers),
       },
     },
     { upsert: true, returnDocument: 'after' },
   );
+  // Matches stored before squads existed get them now; nothing else is touched.
+  if (squads && !match.squads) {
+    return Match.findOneAndUpdate(
+      { _id: id, squads: null },
+      { $set: { squads } },
+      { returnDocument: 'after' },
+    ).then((m) => m ?? Match.findById(id));
+  }
+  return match;
 }
 
 /** Starts the next cycle: fresh first innings, cycle + 1. lastSeq is kept. */
