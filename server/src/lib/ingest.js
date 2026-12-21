@@ -6,6 +6,7 @@ import { matchSummary } from './matches.js';
 import { finishesOver, scoreOver } from './predictions.js';
 import { getCommentaryQueue } from '../ai/commentary.js';
 import { initialLineup, nextLineup, bowlerFor } from './players.js';
+import { scheduleInningsSummary } from './summaries.js';
 
 const MAX_RETRIES = 25;
 
@@ -91,6 +92,10 @@ export async function ingestBall(matchId, outcome) {
         innings: inningsIndex + 1,
         over: ball.over,
       }).catch((err) => console.error('[predictions] scoring failed:', err));
+    }
+    // The innings just ended: write its highlights in the background (never delays the feed).
+    if (state.complete) {
+      scheduleInningsSummary({ matchId, cycle: match.cycle, innings: inningsIndex + 1 });
     }
     return { ball: stored, match: updated };
   }

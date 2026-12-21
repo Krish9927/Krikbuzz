@@ -18,6 +18,7 @@ import { getConfig } from '../config.js';
 import { buildFacts } from '../lib/facts.js';
 import { askMatch, REFUSAL } from '../ai/ask.js';
 import { createRateLimiter } from '../lib/rateLimit.js';
+import { listSummaries } from '../lib/summaries.js';
 
 const simulateSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start') }),
@@ -141,6 +142,12 @@ matchesRouter.get('/:id/leaderboard', async (req, res) => {
     return sendError(res, 404, 'NOT_FOUND', 'Match not found');
   }
   res.json({ leaderboard: await leaderboard(req.params.id) });
+});
+
+matchesRouter.get('/:id/summaries', async (req, res) => {
+  const match = await Match.findById(req.params.id).select('cycle').lean();
+  if (!match) return sendError(res, 404, 'NOT_FOUND', 'Match not found');
+  res.json({ summaries: await listSummaries(req.params.id, match.cycle) });
 });
 
 matchesRouter.get('/', async (req, res) => {
