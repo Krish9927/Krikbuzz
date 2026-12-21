@@ -3,6 +3,9 @@ import { z } from 'zod';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { sendError } from '../lib/errors.js';
 import { getSimulator, MIN_INTERVAL_MS, MAX_INTERVAL_MS } from '../sim/simulator.js';
+import { listMatches } from '../lib/matches.js';
+import { ballsSince, parseSince } from '../lib/balls.js';
+import { Match } from '../models/Match.js';
 
 const simulateSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start') }),
@@ -15,6 +18,18 @@ const simulateSchema = z.discriminatedUnion('action', [
 ]);
 
 export const matchesRouter = Router();
+
+matchesRouter.get('/', async (req, res) => {
+  res.json({ matches: await listMatches() });
+});
+
+matchesRouter.get('/:id/balls', async (req, res) => {
+  const matchId = req.params.id;
+  if (!(await Match.exists({ _id: matchId }))) {
+    return sendError(res, 404, 'NOT_FOUND', 'Match not found');
+  }
+  res.json({ balls: await ballsSince(matchId, parseSince(req.query.since)) });
+});
 
 matchesRouter.post('/:id/simulate', requireAuth, requireRole('admin'), async (req, res) => {
   const parsed = simulateSchema.safeParse(req.body ?? {});
