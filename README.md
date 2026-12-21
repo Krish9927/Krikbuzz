@@ -7,18 +7,33 @@ A live cricket app for cricket lovers. Monorepo:
 
 ## Requirements
 
-Node.js 20+ and npm 10+.
+Node.js 20+, npm 10+ and MongoDB (local or Atlas; set `MONGODB_URI`). Tests use an
+in-memory MongoDB, so they need no database.
 
 ## Getting started
 
 ```sh
 npm install
-cp .env.example .env   # adjust values if needed
+cp .env.example .env   # set JWT_SECRET, MONGODB_URI and the admin login
 npm run dev            # server on :4000, client on :5173 (proxies /api to the server)
 ```
 
 Open http://localhost:5173. The page shows "API status: ok" when the server is up,
 or check directly: `curl http://localhost:4000/api/health` → `{"status":"ok"}`.
+
+## API
+
+Errors always look like `{ "error": { "code": "...", "message": "...", "details"?: [...] } }`.
+
+| Method | Path               | Auth   | Success                | Errors   |
+| ------ | ------------------ | ------ | ---------------------- | -------- |
+| GET    | `/api/health`      | -      | `200 { status: "ok" }` |          |
+| POST   | `/api/auth/signup` | -      | `201 { token, user }`  | 400, 409 |
+| POST   | `/api/auth/login`  | -      | `200 { token, user }`  | 400, 401 |
+| GET    | `/api/me`          | Bearer | `200 { user }`         | 401      |
+
+`user` is `{ id, name, email, role }`, with `role` either `fan` or `admin`. Signup body:
+`{ name?, email, password }` (password 8–100 characters). Login body: `{ email, password }`.
 
 ## Scripts (run from the repo root)
 
@@ -60,3 +75,13 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
     bucket, 5 for an adjacent one and 0 otherwise.
   - Runs per delivery must be a whole number from 0 to 7. Strike rotation and player stats are
     not part of this engine yet.
+- **2026-12-21 — Auth contract.** CLAUDE.md's contract was not available, so these are
+  assumptions to confirm:
+  - The error body and status codes are as in the API table above.
+  - Signup always creates a `fan`; any `role` in the body is dropped by the zod schema.
+  - The JWT holds only the user id (`sub`). The role is never trusted from the token:
+    `requireRole` reads it from the database on every request.
+  - Login returns the same 401 for an unknown email and a wrong password.
+  - The admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD` is created only if that email does not exist.
+    An existing account is never changed.
+  - `.env` is loaded with Node's built-in `process.loadEnvFile`, so `dotenv` is not needed.
