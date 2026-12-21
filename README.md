@@ -35,6 +35,24 @@ Errors always look like `{ "error": { "code": "...", "message": "...", "details"
 `user` is `{ id, name, email, role }`, with `role` either `fan` or `admin`. Signup body:
 `{ name?, email, password }` (password 8–100 characters). Login body: `{ email, password }`.
 
+Simulate body: `{ "action": "start" | "stop" | "reset" }` or
+`{ "action": "speed", "intervalMs": 100..60000 }`. `simulator` is `{ matchId, running, intervalMs }`.
+
+## Live feed internals
+
+- **The one write path:** every ball goes through `ingestBall(matchId, outcome)` in
+  `server/src/lib/ingest.js`. It scores the ball with the pure engine, then saves the new match
+  state and takes `seq = lastSeq + 1` in one atomic update guarded by the `lastSeq` it read. If
+  another write got there first, it re-reads and retries. Then it stores the ball and publishes
+  `{ type: "ball", ball, match }` to the hub.
+- **seq** is per match, strictly increasing and never reset, not even by a new cycle or a reset.
+- **Hub:** `publish(matchId, jsonString)` / `subscribe(matchId, handler)`, in-process
+  `EventEmitter` for now (`server/src/realtime/hub.js`).
+- **Simulator:** the server starts the `demo` match on boot and bowls a weighted random ball every
+  `BALL_INTERVAL_MS` (default 2000). The RNG (mulberry32) is seeded from `SIM_SEED` and its state is
+  saved after every ball, so a restart continues the same sequence. Ten seconds after the match ends,
+  a new cycle starts.
+
 ## Scripts (run from the repo root)
 
 | Script           | What it does                                 |
@@ -85,3 +103,16 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
   - The admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD` is created only if that email does not exist.
     An existing account is never changed.
   - `.env` is loaded with Node's built-in `process.loadEnvFile`, so `dotenv` is not needed.
+- **2026-12-21 — Ingest and simulator.** CLAUDE.md's "The one write path" and "Simulator" sections
+  were not available, so these are assumptions to confirm:
+  - Matches have string ids (`demo`). `teams[0]` always bats first; there is no toss.
+  - When innings 1 ends, innings 2 starts at once with `target = runs + 1`. There is no break.
+  - Results read "X won by N runs", "Y won by N wickets" or "Match tied".
+  - Seqs are gap-free in normal use. If a ball insert fails after its seq was taken, that seq is
+    skipped; clients must only rely on seqs increasing.
+  - Outcome weights per 100 balls: dot 32, 1 run 30, 2 runs 8, 3 runs 1, four 10, six 5, wicket 5,
+    wide 4, no-ball (+1) 1, bye 2, leg-bye 2.
+  - A restart resumes the persisted state: match, RNG, speed and the running flag. So a simulator
+    an admin stopped stays stopped after a restart. `SIM_AUTOSTART=false` turns off the boot start.
+  - A speed change is saved and beats `BALL_INTERVAL_MS` on the next boot.
+  - `reset` starts a new cycle immediately and keeps old balls (each ball stores its `cycle`).
