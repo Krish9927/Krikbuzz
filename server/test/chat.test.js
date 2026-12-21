@@ -5,7 +5,7 @@ import { startWsServer, connect, isLive } from './helpers/ws.js';
 import { createApp } from '../src/app.js';
 import { ensureMatch } from '../src/lib/matches.js';
 import { chatLimiter } from '../src/lib/chat.js';
-import { setLlm, createFakeLlm } from '../src/lib/llm.js';
+import { setLlm, createFakeLlm } from '../src/ai/llm.js';
 import { Chat } from '../src/models/Chat.js';
 import { User } from '../src/models/User.js';
 import { signToken } from '../src/lib/auth.js';
