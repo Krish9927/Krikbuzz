@@ -5,6 +5,7 @@ import { connectDb, disconnectDb } from './db.js';
 import { seedAdmin } from './seed.js';
 import { bootDemo } from './sim/demo.js';
 import { disposeAllSimulators } from './sim/simulator.js';
+import { attachWebSocket } from './realtime/wsServer.js';
 
 // Load the repo-root .env when present (Node 20.12+ built-in, no dotenv needed).
 try {
@@ -30,9 +31,11 @@ console.log(`Demo simulator: ${JSON.stringify(sim.status())}`);
 const server = createApp().listen(config.port, () => {
   console.log(`Krikbuzz server listening on http://localhost:${config.port}`);
 });
+const ws = attachWebSocket(server);
 
 async function shutdown() {
   server.close();
+  await ws.close();
   await disposeAllSimulators();
   await disconnectDb();
   process.exit(0);
