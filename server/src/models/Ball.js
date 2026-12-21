@@ -16,6 +16,11 @@ const ballSchema = new mongoose.Schema(
     extrasRuns: Number,
     wicket: Boolean,
     scoreAfter: { runs: Number, wickets: Number, overs: String },
+    // Filled in asynchronously by the commentary queue, after the ball is published.
+    commentary: {
+      type: new mongoose.Schema({ text: String, source: String }, { _id: false }),
+      default: null,
+    },
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 );
