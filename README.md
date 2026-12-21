@@ -42,6 +42,19 @@ Errors always look like `{ "error": { "code": "...", "message": "...", "details"
 calling again with `since` set to the last `seq` you got. A missing or invalid `since`
 (anything other than a whole number of 0 or more) counts as `0`.
 
+Prediction body: `{ innings: 1 | 2, over: <0-based, as in ball.over>, bucket: "0-5" | "6-10" | "11+" }`.
+It applies to the match's current `cycle`. Errors:
+
+- `400 VALIDATION_ERROR`: the body is invalid.
+- `400 NO_SUCH_OVER`: the over is past `maxOvers`, or its innings already ended.
+- `409 LOCKED`: a ball of that over exists, even a wide.
+- `409 DUPLICATE`: you already predicted that over.
+
+When an over completes (6th legal ball, or the innings ends mid-over) its predictions are scored:
+10 points for the exact bucket, 3 for an adjacent one, 0 otherwise. The over's runs include extras.
+`leaderboard` holds `{ rank, userId, name, points, exact, predictions }`, sorted by points, then
+exact hits, then name. Equal points and exact hits share a rank (1, 2, 2, 4).
+
 Simulate body: `{ "action": "start" | "stop" | "reset" }` or
 `{ "action": "speed", "intervalMs": 100..60000 }`. `simulator` is `{ matchId, running, intervalMs }`.
 
@@ -127,7 +140,8 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
     after `maxOvers` (default 20) legal overs.
   - `runRate` is runs per 6 legal balls rounded to 2 decimals, and 0 before any legal ball.
   - Over-runs buckets are `0-5`, `6-10` and `11+`. A prediction scores 10 points for the exact
-    bucket, 5 for an adjacent one and 0 otherwise.
+    bucket, 3 for an adjacent one and 0 otherwise (spec value; this was 5 before the predictions
+    branch).
   - Runs per delivery must be a whole number from 0 to 7. Strike rotation and player stats are
     not part of this engine yet.
 - **2026-12-21 — Auth contract.** CLAUDE.md's contract was not available, so these are
@@ -170,3 +184,14 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
     Reconnecting with `since` gives it a complete feed again.
   - The ring buffer lives in the room, so it starts empty when the first client joins. Until it
     fills, catch-up comes from the DB.
+- **2026-12-21 — Predictions and leaderboard.** These are assumptions to confirm:
+  - `over` is 0-based, the same as `ball.over` (the first over is `0`).
+  - A prediction belongs to the match's current `cycle`, because the demo loops and overs repeat.
+    The unique index is `{ matchId, cycle, innings, over, userId }`.
+  - You can predict any over that can still be bowled, including innings 2 while innings 1 is on.
+  - The leaderboard totals every cycle of the match, capped at the top 100.
+  - Users without a name are shown as `Fan <last 4 of id>`, so emails are never exposed.
+  - Scoring runs inside `ingestBall` after the publish, and a failure is logged, not thrown. It
+    only updates predictions where `scoredAt` is null, so re-running it is safe. A `leaderboard`
+    event goes out only when something new was scored.
+  - Predictions for overs that end up never bowled (the innings ended early) stay unscored.
