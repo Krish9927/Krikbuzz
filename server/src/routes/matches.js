@@ -13,6 +13,8 @@ import {
   predictionJson,
   PredictionError,
 } from '../lib/predictions.js';
+import { postChat, chatHistory, parseLimit, ChatError, MAX_CHAT_CHARS } from '../lib/chat.js';
+import { getConfig } from '../config.js';
 
 const simulateSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start') }),
@@ -30,7 +32,51 @@ const predictionSchema = z.object({
   bucket: z.enum(BUCKETS),
 });
 
+// Counted in code points, so an emoji is one character.
+const chatSchema = z.object({
+  text: z
+    .string()
+    .trim()
+    .refine((t) => t.length > 0, 'Message is empty')
+    .refine((t) => [...t].length <= MAX_CHAT_CHARS, `At most ${MAX_CHAT_CHARS} characters`),
+});
+
 export const matchesRouter = Router();
+
+matchesRouter.post('/:id/chat', requireAuth, async (req, res) => {
+  const parsed = chatSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    const details = parsed.error.issues.map((i) => ({
+      path: i.path.join('.'),
+      message: i.message,
+    }));
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Invalid request body', details);
+  }
+  if (!(await Match.exists({ _id: req.params.id }))) {
+    return sendError(res, 404, 'NOT_FOUND', 'Match not found');
+  }
+
+  try {
+    const message = await postChat({
+      matchId: req.params.id,
+      userId: req.userId,
+      text: parsed.data.text,
+      llmTimeoutMs: getConfig().llmModerationTimeoutMs,
+    });
+    res.status(201).json({ message });
+  } catch (err) {
+    if (!(err instanceof ChatError)) throw err;
+    if (err.retryAfterSec) res.set('Retry-After', String(err.retryAfterSec));
+    sendError(res, err.status, err.code, err.message, err.details);
+  }
+});
+
+matchesRouter.get('/:id/chat', async (req, res) => {
+  if (!(await Match.exists({ _id: req.params.id }))) {
+    return sendError(res, 404, 'NOT_FOUND', 'Match not found');
+  }
+  res.json({ messages: await chatHistory(req.params.id, parseLimit(req.query.limit)) });
+});
 
 matchesRouter.post('/:id/predictions', requireAuth, async (req, res) => {
   const parsed = predictionSchema.safeParse(req.body ?? {});
