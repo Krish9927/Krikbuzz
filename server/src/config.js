@@ -1,3 +1,5 @@
+import { hostname } from 'node:os';
+
 // Reads settings from the environment. Called lazily so tests can set env vars first.
 export function getConfig() {
   const config = {
@@ -20,6 +22,12 @@ export function getConfig() {
     corsOrigins: process.env.CORS_ORIGINS || '',
     keepAliveUrl: process.env.KEEPALIVE_URL || undefined,
     keepAliveIntervalMs: Number(process.env.KEEPALIVE_INTERVAL_MS) || 10 * 60_000,
+    // Redis: shared hub, rate limits, leaderboard and simulator leader lock. Unset = one instance.
+    redisUrl: process.env.REDIS_URL || undefined,
+    redisPrefix: process.env.REDIS_PREFIX || '',
+    instanceId: process.env.INSTANCE_ID || `${hostname()}-${process.pid}`,
+    leaderTtlMs: Number(process.env.LEADER_TTL_MS) || 10_000,
+    leaderRenewMs: Number(process.env.LEADER_RENEW_MS) || 3_000,
     bcryptRounds: process.env.NODE_ENV === 'test' ? 4 : 10,
   };
   if (!config.jwtSecret) throw new Error('JWT_SECRET is not set');

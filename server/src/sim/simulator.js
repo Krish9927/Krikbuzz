@@ -9,6 +9,8 @@ export const MAX_INTERVAL_MS = 60_000;
 
 const registry = new Map();
 export const getSimulator = (matchId) => registry.get(matchId);
+/** Puts a wrapper (e.g. the clustered simulator) in place of the plain one for a match. */
+export const registerSimulator = (matchId, sim) => registry.set(matchId, sim);
 
 /**
  * Drives one match with random balls. All progress (match state, RNG state, running flag,
