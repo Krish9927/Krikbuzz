@@ -172,6 +172,41 @@ extrasRuns, wicket, scoreAfter`. It has no team names, players, other balls, cha
   saved after every ball, so a restart continues the same sequence. Ten seconds after the match ends,
   a new cycle starts.
 
+## Client
+
+React + Vite in `client/`, mobile first. Run it with `npm run dev`, which starts the server too.
+Vite proxies `/api` and `/ws` to `VITE_API_URL`.
+
+| Route          | Screen                                                    |
+| -------------- | --------------------------------------------------------- |
+| `/`            | Match list: LIVE badge, score, target or result           |
+| `/login`       | Log in                                                    |
+| `/signup`      | Sign up (name optional)                                   |
+| `/matches/:id` | Connection status, score and recent balls (expanded next) |
+
+- **Auth** (`src/auth/AuthContext.jsx`): `{ token, user }` lives in React state and is mirrored to
+  `localStorage`, so a reload stays logged in. A stored token is checked against `/api/me` and
+  dropped on a 401.
+- **Forms:**
+  - Every input has a `<label>`. Hints and errors are linked with `aria-describedby`, and invalid
+    fields get `aria-invalid`.
+  - On a failed submit, focus moves to the first invalid field.
+  - Server errors show in a `role="alert"` box: wrong password (401), email taken (409, on the
+    email field), field details (400), and network errors.
+  - The submit button is disabled while sending.
+- **Loading and errors:** lists show skeletons while loading, and an error state with **Retry** or
+  an empty state when needed.
+- **`useMatchSocket(matchId, { initialSince })`** (`src/hooks/useMatchSocket.js`):
+  - connects to `/ws?matchId&since=<lastSeq>`
+  - dedupes balls by `seq`, keeping the highest seen in a ref
+  - attaches `commentary` events to their ball
+  - after an unexpected close, reconnects with exponential backoff and jitter: a delay between
+    half and all of `min(15 s, 0.5 s × 2^attempt)`, reset once live again
+  - does not retry on 4400, 4401 or 4404
+  - returns `{ status: 'connecting' | 'live' | 'reconnecting' | 'error', match, balls, lastSeq, error }`
+- **Tests:** `npm test -w client` runs Vitest with jsdom and Testing Library. The socket hook is
+  tested against a mock WebSocket, including reconnecting with `since`.
+
 ## Scripts (run from the repo root)
 
 | Script            | What it does                                        |
@@ -300,3 +335,12 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
     is only logged.
   - The number check only sees digits. A number written as a word ("fourteen") is not checked.
   - The ask rate limit is per user across all matches, kept in memory like chat's.
+- **2026-12-22 — Client foundation.** These are assumptions to confirm:
+  - New dependencies: `react-router-dom` (routing). For tests only: `vitest`, `jsdom`,
+    `@testing-library/react`, `@testing-library/user-event` and `@testing-library/jest-dom`.
+  - The token is kept in `localStorage`, as asked, for a simple SPA. The trade-off is that any XSS
+    could read it. An httpOnly cookie would avoid that but needs CSRF handling and a same-site
+    deployment.
+  - The match list is public; logging in is only needed to post later (predict, chat, ask).
+  - Opening a match loads the last 60 balls (`since = lastSeq - 60`), not the whole looping history.
+  - The socket keeps the latest 300 balls in memory.
