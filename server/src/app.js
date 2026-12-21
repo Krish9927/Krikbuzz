@@ -1,11 +1,30 @@
 import express from 'express';
+import { authRouter } from './routes/auth.js';
+import { meRouter } from './routes/me.js';
+import { sendError } from './lib/errors.js';
 
-export function createApp() {
+export function createApp({ extend } = {}) {
   const app = express();
   app.use(express.json());
 
   app.get('/api/health', (req, res) => {
     res.json({ status: 'ok' });
+  });
+  app.use('/api/auth', authRouter);
+  app.use('/api/me', meRouter);
+
+  // Lets tests mount extra routes before the 404 and error handlers.
+  extend?.(app);
+
+  app.use((req, res) => sendError(res, 404, 'NOT_FOUND', 'Route not found'));
+
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, next) => {
+    if (err.type === 'entity.parse.failed') {
+      return sendError(res, 400, 'VALIDATION_ERROR', 'Body is not valid JSON');
+    }
+    console.error(err);
+    sendError(res, 500, 'INTERNAL', 'Something went wrong');
   });
 
   return app;
