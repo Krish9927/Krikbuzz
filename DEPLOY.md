@@ -195,7 +195,7 @@ Free-plan limits: a cold start takes about 30–60 s, which layers 1–3 prevent
 | `SIM_SEED` / `SIM_AUTOSTART`                                    | no       | `demo` / `true`     | demo simulator                             |
 | `GROQ_API_KEY`, `GROQ_MODEL`                                    | no       | none                | LLM, first choice                          |
 | `GEMINI_API_KEY`, `GEMINI_MODEL`                                | no       | none                | LLM, fallback                              |
-| `LLM_TIMEOUT_MS`, `ASK_TIMEOUT_MS`, `LLM_MODERATION_TIMEOUT_MS` | no       | 2000 / 5000 / 1500  | LLM timeouts                               |
+| `LLM_TIMEOUT_MS`, `ASK_TIMEOUT_MS`, `LLM_MODERATION_TIMEOUT_MS`, `SUMMARY_TIMEOUT_MS` | no | 2000 / 5000 / 1500 / 8000 | LLM timeouts |
 | `KEEPALIVE_URL`                                                 | no       | off                 | self-ping URL (free plan)                  |
 | `KEEPALIVE_INTERVAL_MS`                                         | no       | `600000`            | self-ping interval                         |
 
