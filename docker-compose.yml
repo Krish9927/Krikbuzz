@@ -1,0 +1,72 @@
+# Two API instances behind one Redis and one MongoDB, to see the multi-instance setup work:
+#   docker compose up --build
+# Instance A: http://localhost:4000   Instance B: http://localhost:4001
+# Only one of them generates balls (the simulator leader); a client on either sees every ball.
+# Stop one (`docker compose stop api-a`) and the other takes over within LEADER_TTL_MS.
+
+x-api: &api
+  build: .
+  restart: unless-stopped
+  depends_on:
+    redis:
+      condition: service_healthy
+    mongo:
+      condition: service_healthy
+  environment: &api-env
+    PORT: '4000'
+    NODE_ENV: production
+    MONGODB_URI: mongodb://mongo:27017/krikbuzz
+    REDIS_URL: redis://redis:6379
+    JWT_SECRET: ${JWT_SECRET:-compose-dev-secret-change-me}
+    ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@krikbuzz.dev}
+    ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change-me-too}
+    BALL_INTERVAL_MS: ${BALL_INTERVAL_MS:-2000}
+    SIM_AUTOSTART: 'true'
+    LEADER_TTL_MS: '10000'
+    LEADER_RENEW_MS: '3000'
+    # Lets the Vite dev client (npm run dev -w client) on :5173 talk to either instance.
+    CORS_ORIGINS: http://localhost:5173
+    GROQ_API_KEY: ${GROQ_API_KEY:-}
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - '6379:6379' # also lets `npm test` run the Redis tests on the host
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mongo:
+    image: mongo:7
+    ports:
+      - '27018:27017' # 27018 on the host, so a local MongoDB on 27017 keeps working
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', 'db.adminCommand("ping").ok']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api-a:
+    <<: *api
+    environment:
+      <<: *api-env
+      INSTANCE_ID: api-a
+    ports:
+      - '4000:4000'
+
+  api-b:
+    <<: *api
+    environment:
+      <<: *api-env
+      INSTANCE_ID: api-b
+    ports:
+      - '4001:4000'
+
+volumes:
+  mongo-data:
