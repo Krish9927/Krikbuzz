@@ -35,6 +35,13 @@ Errors always look like `{ "error": { "code": "...", "message": "...", "details"
 `user` is `{ id, name, email, role }`, with `role` either `fan` or `admin`. Signup body:
 `{ name?, email, password }` (password 8–100 characters). Login body: `{ email, password }`.
 
+`matches` always includes `demo` first. Each item is
+`{ id, title, teams, status, cycle, result, lastSeq, score: { innings, battingTeam, runs, wickets, overs, target } }`.
+
+`balls` holds the balls with `seq > since` in ascending order, at most 1000 per call. Page by
+calling again with `since` set to the last `seq` you got. A missing or invalid `since`
+(anything other than a whole number of 0 or more) counts as `0`.
+
 Simulate body: `{ "action": "start" | "stop" | "reset" }` or
 `{ "action": "speed", "intervalMs": 100..60000 }`. `simulator` is `{ matchId, running, intervalMs }`.
 
@@ -116,3 +123,9 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
     an admin stopped stays stopped after a restart. `SIM_AUTOSTART=false` turns off the boot start.
   - A speed change is saved and beats `BALL_INTERVAL_MS` on the next boot.
   - `reset` starts a new cycle immediately and keeps old balls (each ball stores its `cycle`).
+- **2026-12-21 — Matches and balls API.** These are assumptions to confirm:
+  - `GET /api/matches` and `GET /api/matches/:id/balls` are public, with no login needed to watch.
+  - If the `demo` match is missing, `GET /api/matches` creates it, so the list always has it.
+  - Balls are capped at 1000 per call so a long-running demo cannot return an unbounded list.
+  - The `{ matchId: 1, seq: 1 }` index serves both the filter and the sort. A test checks this with
+    `explain()`.
