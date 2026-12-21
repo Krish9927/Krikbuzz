@@ -29,6 +29,7 @@ export function safeSend(ws, data, maxBuffered) {
  *   { type: "live", lastSeq, source }                    catch-up done; live from here on
  *   { type: "ball", ball, match, serverTs }              live ball
  *   { type: "cycle", match }                             the match restarted
+ *   { type: "commentary", matchId, seq, commentary }     a line for an earlier ball
  *   { type: "error", code, message }                     sent before closing with code 44xx
  */
 export function attachWebSocket(
@@ -177,6 +178,7 @@ export function attachWebSocket(
 
   async function onHubMessage(room, json) {
     const msg = JSON.parse(json); // once per room, not per client
+    if (msg.type === 'commentary') room.buffer.patch(msg.seq, { commentary: msg.commentary });
     if (msg.type !== 'ball') return deliver(room, null, json);
 
     const { seq } = msg.ball;

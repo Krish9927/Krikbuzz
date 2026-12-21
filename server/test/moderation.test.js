@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { normalize, isBlockedLocally, moderate } from '../src/lib/moderation.js';
-import { setLlm, createFakeLlm } from '../src/lib/llm.js';
+import { setLlm, createFakeLlm } from '../src/ai/llm.js';
 
 afterEach(() => setLlm(createFakeLlm()));
 

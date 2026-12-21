@@ -1,5 +1,5 @@
 import { WORD_TERMS, EMBEDDED_TERMS } from './blocklist.js';
-import { getLlm } from './llm.js';
+import { getLlm } from '../ai/llm.js';
 
 const LEET = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', '@': 'a', $: 's', '!': 'i' };
 
