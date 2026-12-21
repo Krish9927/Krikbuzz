@@ -47,7 +47,7 @@ const chatSchema = z.object({
 const askSchema = z.object({ question: z.string().trim().min(1).max(300) });
 
 /** 10 questions per minute per user (across matches). */
-export const askLimiter = createRateLimiter({ limit: 10, windowMs: 60_000 });
+export const askLimiter = createRateLimiter({ limit: 10, windowMs: 60_000, name: 'ask' });
 
 export const matchesRouter = Router();
 
@@ -63,7 +63,7 @@ matchesRouter.post('/:id/ask', requireAuth, async (req, res) => {
   if (!(await Match.exists({ _id: req.params.id }))) {
     return sendError(res, 404, 'NOT_FOUND', 'Match not found');
   }
-  const limit = askLimiter.hit(req.userId);
+  const limit = await askLimiter.hit(req.userId);
   if (!limit.allowed) {
     res.set('Retry-After', String(limit.retryAfterSec));
     return sendError(res, 429, 'RATE_LIMITED', 'Too many questions, try again soon');
