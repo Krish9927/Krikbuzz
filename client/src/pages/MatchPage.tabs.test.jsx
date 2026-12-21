@@ -8,6 +8,8 @@ import { mockFetch, sentBody } from '../test/fetchMock.js';
 import { MockWebSocket } from '../test/MockWebSocket.js';
 import { delivery, summary } from '../test/cricket.js';
 
+const summaryMatch = () => summary({ cycle: 2 });
+
 const fan = { id: 'u1', name: 'Fan', email: 'fan@example.com', role: 'fan' };
 const admin = { id: 'a1', name: 'Admin', email: 'admin@example.com', role: 'admin' };
 const chatMsg = (id, text, userId = 'u2') => ({
@@ -32,6 +34,7 @@ async function openMatch({ user = fan, routes = {}, history = [] } = {}) {
     'GET /api/matches': () => [200, { matches: [match] }],
     'GET /api/matches/demo/leaderboard': () => [200, { leaderboard: [] }],
     'GET /api/matches/demo/chat': () => [200, { messages: [] }],
+    'GET /api/matches/demo/summaries': () => [200, { summaries: [] }],
     ...routes,
   });
   renderAt('/matches/demo', <MatchPage />, '/matches/:id');
@@ -159,6 +162,37 @@ describe('MatchPage tabs', () => {
       leaderboard: board,
     });
     expect(screen.queryByTestId('result-toast')).toBeNull();
+  });
+});
+
+describe('Innings summaries', () => {
+  const summary = (innings, cycle = 1) => ({
+    id: `s${cycle}-${innings}`,
+    matchId: 'demo',
+    cycle,
+    innings,
+    battingTeam: 'Harbour Hawks',
+    runs: 14,
+    wickets: 1,
+    overs: '1.0',
+    highlights: ['First.', 'Second.', 'Third.'],
+    source: 'template',
+    createdAt: '2026-12-22T10:00:00.000Z',
+  });
+
+  it('loads stored summaries on live, adds broadcast ones, and clears them on a new cycle', async () => {
+    const { ws } = await openMatch({
+      routes: { 'GET /api/matches/demo/summaries': () => [200, { summaries: [summary(1)] }] },
+    });
+    expect(await screen.findByRole('region', { name: /Innings 1 summary/ })).toBeInTheDocument();
+
+    ws.serverSend({ type: 'innings_summary', matchId: 'demo', summary: summary(2) });
+    expect(screen.getByRole('region', { name: /Innings 2 summary/ })).toBeInTheDocument();
+    ws.serverSend({ type: 'innings_summary', matchId: 'demo', summary: summary(2) }); // repeated
+    expect(screen.getAllByRole('region', { name: /Innings 2 summary/ })).toHaveLength(1);
+
+    ws.serverSend({ type: 'cycle', match: summaryMatch() });
+    expect(screen.queryByRole('region', { name: /summary/ })).toBeNull();
   });
 });
 

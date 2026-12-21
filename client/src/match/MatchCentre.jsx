@@ -148,9 +148,10 @@ export function ScoreAnnouncer({ score }) {
 
 /**
  * The whole match centre for one feed from useMatchSocket. `aside` replaces the ball feed in the
- * second column (the match page puts its tabs there); `notices` sits under the banner.
+ * second column (the match page puts its tabs there); `notices` sits under the banner; `below`
+ * goes under this over (the innings summaries).
  */
-export function MatchCentre({ feed, aside, notices }) {
+export function MatchCentre({ feed, aside, notices, below }) {
   const score = currentScore(feed.match, feed.balls);
   return (
     <div className="match-centre">
@@ -165,6 +166,7 @@ export function MatchCentre({ feed, aside, notices }) {
         <div className="match-centre-main">
           <Scoreboard score={score} />
           <ThisOver balls={thisOver(feed.match, feed.balls)} />
+          {below}
         </div>
         <div className="match-centre-aside">{aside ?? <BallFeed balls={feed.balls} />}</div>
       </div>
