@@ -16,7 +16,7 @@ import {
 import { postChat, chatHistory, parseLimit, ChatError, MAX_CHAT_CHARS } from '../lib/chat.js';
 import { getConfig } from '../config.js';
 import { buildFacts } from '../lib/facts.js';
-import { askMatch } from '../ai/ask.js';
+import { askMatch, REFUSAL } from '../ai/ask.js';
 import { createRateLimiter } from '../lib/rateLimit.js';
 
 const simulateSchema = z.discriminatedUnion('action', [
@@ -76,7 +76,8 @@ matchesRouter.post('/:id/ask', requireAuth, async (req, res) => {
     timeoutMs: getConfig().askTimeoutMs,
   });
   console.log(`[ask] ${req.params.id} source=${source}`);
-  res.json({ answer });
+  // refused lets clients style a refusal without matching on its text.
+  res.json({ answer, refused: answer === REFUSAL });
 });
 
 matchesRouter.post('/:id/chat', requireAuth, async (req, res) => {
