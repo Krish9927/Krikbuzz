@@ -6,6 +6,13 @@ import { getSimulator, MIN_INTERVAL_MS, MAX_INTERVAL_MS } from '../sim/simulator
 import { listMatches } from '../lib/matches.js';
 import { ballsSince, parseSince } from '../lib/balls.js';
 import { Match } from '../models/Match.js';
+import { BUCKETS } from '../lib/scoring.js';
+import {
+  createPrediction,
+  leaderboard,
+  predictionJson,
+  PredictionError,
+} from '../lib/predictions.js';
 
 const simulateSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start') }),
@@ -17,7 +24,41 @@ const simulateSchema = z.discriminatedUnion('action', [
   }),
 ]);
 
+const predictionSchema = z.object({
+  innings: z.union([z.literal(1), z.literal(2)]),
+  over: z.number().int().min(0),
+  bucket: z.enum(BUCKETS),
+});
+
 export const matchesRouter = Router();
+
+matchesRouter.post('/:id/predictions', requireAuth, async (req, res) => {
+  const parsed = predictionSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    const details = parsed.error.issues.map((i) => ({
+      path: i.path.join('.'),
+      message: i.message,
+    }));
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Invalid request body', details);
+  }
+  const match = await Match.findById(req.params.id).lean();
+  if (!match) return sendError(res, 404, 'NOT_FOUND', 'Match not found');
+
+  try {
+    const prediction = await createPrediction({ match, userId: req.userId, ...parsed.data });
+    res.status(201).json({ prediction: predictionJson(prediction) });
+  } catch (err) {
+    if (err instanceof PredictionError) return sendError(res, err.status, err.code, err.message);
+    throw err;
+  }
+});
+
+matchesRouter.get('/:id/leaderboard', async (req, res) => {
+  if (!(await Match.exists({ _id: req.params.id }))) {
+    return sendError(res, 404, 'NOT_FOUND', 'Match not found');
+  }
+  res.json({ leaderboard: await leaderboard(req.params.id) });
+});
 
 matchesRouter.get('/', async (req, res) => {
   res.json({ matches: await listMatches() });
