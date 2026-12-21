@@ -4,6 +4,7 @@ import { applyBall, createInnings } from './scoring.js';
 import { getHub } from '../realtime/hub.js';
 import { matchSummary } from './matches.js';
 import { finishesOver, scoreOver } from './predictions.js';
+import { getCommentaryQueue } from '../ai/commentary.js';
 
 const MAX_RETRIES = 25;
 
@@ -60,6 +61,9 @@ export async function ingestBall(matchId, outcome) {
         serverTs: Date.now(), // lets clients measure delivery latency
       }),
     );
+
+    // Commentary is queued, never awaited: the LLM can be slow or down without delaying balls.
+    getCommentaryQueue()?.enqueue(matchId, stored);
 
     // Scoring runs AFTER the ball is published, so a slow or failing score never delays or
     // breaks the live feed. scoreOver is idempotent, so it can safely be re-run.
