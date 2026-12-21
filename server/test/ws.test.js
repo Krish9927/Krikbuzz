@@ -263,3 +263,31 @@ describe('safeSend', () => {
     expect(ws.send).not.toHaveBeenCalled();
   });
 });
+
+describe('origin check', () => {
+  it('refuses browser upgrades from unlisted origins, allows listed ones and no-Origin clients', async () => {
+    const { originMatcher } = await import('../src/middleware/cors.js');
+    const { default: WebSocket } = await import('ws');
+    const guarded = await startWsServer({
+      heartbeatMs: 60_000,
+      isOriginAllowed: originMatcher('https://krikbuzz.vercel.app'),
+    });
+    const attempt = (origin) =>
+      new Promise((resolve) => {
+        const ws = new WebSocket(`${guarded.url}?matchId=${M}&since=0`, origin ? { origin } : {});
+        ws.on('unexpected-response', (req, res) => resolve(res.statusCode));
+        ws.on('message', () => {
+          ws.close();
+          resolve('open');
+        });
+        ws.on('error', () => {});
+      });
+    try {
+      expect(await attempt('https://evil.example')).toBe(403);
+      expect(await attempt('https://krikbuzz.vercel.app')).toBe('open');
+      expect(await attempt(null)).toBe('open');
+    } finally {
+      await guarded.close();
+    }
+  });
+});

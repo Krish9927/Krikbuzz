@@ -34,7 +34,16 @@ export function safeSend(ws, data, maxBuffered) {
  */
 export function attachWebSocket(
   server,
-  { hub = getHub(), heartbeatMs = 20_000, ringSize = 300, maxBuffered = 1_000_000 } = {},
+  {
+    hub = getHub(),
+    heartbeatMs = 20_000,
+    ringSize = 300,
+    maxBuffered = 1_000_000,
+    // Browsers send Origin on WebSocket upgrades and CORS does not apply, so a configured list is
+    // checked here. Clients without Origin (scripts, the load test) are allowed: they are not
+    // a cross-site risk.
+    isOriginAllowed = null,
+  } = {},
 ) {
   const wss = new WebSocketServer({ noServer: true });
   const rooms = new Map();
@@ -43,6 +52,11 @@ export function attachWebSocket(
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname !== WS_PATH) return socket.destroy();
+    const origin = req.headers.origin;
+    if (origin && isOriginAllowed && !isOriginAllowed(origin)) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      return undefined;
+    }
     wss.handleUpgrade(req, socket, head, (ws) => {
       onConnection(ws, url.searchParams).catch((err) => {
         console.error('[ws] connection failed:', err);
