@@ -3,6 +3,7 @@ import { Ball } from '../models/Ball.js';
 import { applyBall, createInnings } from './scoring.js';
 import { getHub } from '../realtime/hub.js';
 import { matchSummary } from './matches.js';
+import { finishesOver, scoreOver } from './predictions.js';
 
 const MAX_RETRIES = 25;
 
@@ -59,6 +60,17 @@ export async function ingestBall(matchId, outcome) {
         serverTs: Date.now(), // lets clients measure delivery latency
       }),
     );
+
+    // Scoring runs AFTER the ball is published, so a slow or failing score never delays or
+    // breaks the live feed. scoreOver is idempotent, so it can safely be re-run.
+    if (finishesOver(ball, state)) {
+      await scoreOver({
+        matchId,
+        cycle: match.cycle,
+        innings: inningsIndex + 1,
+        over: ball.over,
+      }).catch((err) => console.error('[predictions] scoring failed:', err));
+    }
     return { ball: stored, match: updated };
   }
   throw new IngestError('CONFLICT', 'Too many concurrent writes, try again');
