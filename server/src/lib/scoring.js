@@ -4,8 +4,8 @@ export const BALLS_PER_OVER = 6;
 export const BUCKETS = ['0-5', '6-10', '11+'];
 export const EXTRA_TYPES = ['wide', 'noball', 'bye', 'legbye'];
 
-const POINTS_EXACT = 10;
-const POINTS_ADJACENT = 5;
+export const POINTS_EXACT = 10;
+export const POINTS_ADJACENT = 3;
 
 /** A fresh innings. `target` is the runs needed to win (second innings only). */
 export function createInnings({ maxOvers = 20, maxWickets = 10, target = null } = {}) {
@@ -118,7 +118,7 @@ export function bucketFor(runs) {
   return '11+';
 }
 
-/** 10 points for the exact bucket, 5 for an adjacent one, 0 otherwise. */
+/** 10 points for the exact bucket, 3 for an adjacent one, 0 otherwise. */
 export function scorePrediction(predBucket, actualBucket) {
   const p = BUCKETS.indexOf(predBucket);
   const a = BUCKETS.indexOf(actualBucket);
