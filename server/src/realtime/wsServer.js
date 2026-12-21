@@ -103,6 +103,9 @@ export function attachWebSocket(
     const room = joinRoom(matchId);
     room.clients.add(client);
     ws.on('close', () => leaveRoom(room, client));
+    // With the Redis hub the subscription is confirmed asynchronously: wait for it, or a ball
+    // published in between would be neither in the history read below nor delivered live.
+    await room.ready;
 
     send(
       ws,
@@ -178,6 +181,7 @@ export function attachWebSocket(
         .then(() => onHubMessage(room, json))
         .catch((err) => console.error('[ws] hub message failed:', err));
     });
+    room.ready = room.unsubscribe.ready ?? Promise.resolve();
     rooms.set(matchId, room);
     return room;
   }
