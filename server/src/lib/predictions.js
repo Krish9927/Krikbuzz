@@ -3,6 +3,14 @@ import { Prediction } from '../models/Prediction.js';
 import { bucketFor, scorePrediction, POINTS_EXACT } from './scoring.js';
 import { getHub } from '../realtime/hub.js';
 import { displayName } from './users.js';
+import { User } from '../models/User.js';
+
+// Optional Redis copy of the totals (see redis/leaderboard.js). null = MongoDB only.
+let store = null;
+export const setLeaderboardStore = (next) => {
+  store = next;
+};
+export const getLeaderboardStore = () => store;
 
 export class PredictionError extends Error {
   constructor(status, code, message) {
@@ -79,6 +87,12 @@ export async function scoreOver({ matchId, cycle, innings, over }) {
       },
     );
     scored += modifiedCount;
+    if (modifiedCount && store) {
+      const points = scorePrediction(p.bucket, actualBucket);
+      await store
+        .add(matchId, p.userId.toString(), points, points === POINTS_EXACT)
+        .catch((err) => console.error(`[leaderboard] Redis add failed: ${err.message}`));
+    }
   }
 
   if (scored > 0) {
@@ -99,10 +113,25 @@ export const LEADERBOARD_LIMIT = 100;
 
 /**
  * Totals per user over all cycles of the match. Sorted by points, then exact hits, then name.
- * Equal points and exact hits share a rank (1, 2, 2, 4).
+ * Equal points and exact hits share a rank (1, 2, 2, 4). Served from Redis when the store has
+ * the match, otherwise aggregated from MongoDB.
  */
 export async function leaderboard(matchId) {
-  const rows = await Prediction.aggregate([
+  let rows = null;
+  if (store) {
+    rows = await store.top(matchId, LEADERBOARD_LIMIT).catch((err) => {
+      console.error(`[leaderboard] Redis read failed, using MongoDB: ${err.message}`);
+      return null;
+    });
+    if (rows) rows = await withNames(rows);
+  }
+  rows ??= await leaderboardTotals(matchId, LEADERBOARD_LIMIT);
+  return ranked(rows);
+}
+
+/** Every user's totals from MongoDB, best first ({ userId, name, points, exact, predictions }). */
+export async function leaderboardTotals(matchId, limit = 0) {
+  const pipeline = [
     { $match: { matchId, scoredAt: { $ne: null } } },
     {
       $group: {
@@ -115,18 +144,49 @@ export async function leaderboard(matchId) {
     { $lookup: { from: 'users', localField: '_id', foreignField: '_id', as: 'user' } },
     { $set: { name: { $ifNull: [{ $first: '$user.name' }, ''] } } },
     { $sort: { points: -1, exact: -1, name: 1, _id: 1 } },
-    { $limit: LEADERBOARD_LIMIT },
-  ]);
+  ];
+  if (limit) pipeline.push({ $limit: limit });
+  const rows = await Prediction.aggregate(pipeline);
+  return rows.map((r) => ({
+    userId: r._id.toString(),
+    name: r.name,
+    points: r.points,
+    exact: r.exact,
+    predictions: r.predictions,
+  }));
+}
 
+/** Rebuilds the Redis copy of a match's totals from MongoDB (the simulator leader calls it). */
+export async function rebuildLeaderboard(matchId) {
+  if (!store) return;
+  await store.rebuild(matchId, await leaderboardTotals(matchId));
+}
+
+async function withNames(rows) {
+  const users = await User.find({ _id: { $in: rows.map((r) => r.userId) } })
+    .select('name')
+    .lean();
+  const names = new Map(users.map((u) => [u._id.toString(), u.name ?? '']));
+  return rows
+    .map((r) => ({ ...r, name: names.get(r.userId) ?? '' }))
+    .sort(
+      (a, b) =>
+        b.points - a.points ||
+        b.exact - a.exact ||
+        a.name.localeCompare(b.name) ||
+        a.userId.localeCompare(b.userId),
+    );
+}
+
+function ranked(rows) {
   let rank = 0;
   return rows.map((r, i) => {
     const prev = rows[i - 1];
     if (!prev || prev.points !== r.points || prev.exact !== r.exact) rank = i + 1;
-    const userId = r._id.toString();
     return {
       rank,
-      userId,
-      name: displayName({ _id: userId, name: r.name }), // never expose emails
+      userId: r.userId,
+      name: displayName({ _id: r.userId, name: r.name }), // never expose emails
       points: r.points,
       exact: r.exact,
       predictions: r.predictions,

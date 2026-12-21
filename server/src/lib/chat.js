@@ -10,7 +10,7 @@ export const CHAT_HISTORY_DEFAULT = 50;
 export const CHAT_HISTORY_MAX = 100;
 
 /** 5 messages per 10 s per user per match. */
-export const chatLimiter = createRateLimiter({ limit: 5, windowMs: 10_000 });
+export const chatLimiter = createRateLimiter({ limit: 5, windowMs: 10_000, name: 'chat' });
 
 export class ChatError extends Error {
   constructor(status, code, message, extra = {}) {
@@ -38,7 +38,7 @@ export function chatJson(c) {
  * probed at full speed.
  */
 export async function postChat({ matchId, userId, text, llmTimeoutMs }) {
-  const limit = chatLimiter.hit(`${userId}:${matchId}`);
+  const limit = await chatLimiter.hit(`${userId}:${matchId}`);
   if (!limit.allowed) {
     throw new ChatError(429, 'RATE_LIMITED', 'Too many messages, slow down', {
       retryAfterSec: limit.retryAfterSec,

@@ -194,6 +194,15 @@ describe('seedAdmin', () => {
     await login({ email: 'admin@example.com', password: 'adminpass123' }).expect(200);
   });
 
+  it('two instances seeding at the same moment create one admin and neither fails', async () => {
+    const results = await Promise.all([
+      seedAdmin({ email: 'admin@example.com', password: 'adminpass123' }),
+      seedAdmin({ email: 'admin@example.com', password: 'adminpass123' }),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await User.countDocuments({ email: 'admin@example.com' })).toBe(1);
+  });
+
   it('does nothing when ADMIN_EMAIL or ADMIN_PASSWORD is not set', async () => {
     expect(await seedAdmin({ email: undefined, password: 'x' })).toBe(false);
     expect(await seedAdmin({ email: 'admin@example.com', password: '' })).toBe(false);

@@ -1,9 +1,10 @@
 import { EventEmitter } from 'node:events';
 
 /**
- * Pub/sub per match. Messages are JSON strings so a Redis-backed hub can replace this
- * one without changing callers.
- * Interface: publish(matchId, json), subscribe(matchId, handler) -> unsubscribe().
+ * Pub/sub per match, inside one process. Messages are JSON strings, so the Redis hub
+ * (redisHub.js) can replace this one without changing callers.
+ * Interface: publish(matchId, json), subscribe(matchId, handler) -> unsubscribe(), where
+ * unsubscribe.ready resolves once messages are flowing (at once here).
  */
 export function createLocalHub() {
   const emitter = new EventEmitter();
@@ -15,7 +16,9 @@ export function createLocalHub() {
     },
     subscribe(matchId, handler) {
       emitter.on(matchId, handler);
-      return () => emitter.off(matchId, handler);
+      const unsubscribe = () => emitter.off(matchId, handler);
+      unsubscribe.ready = Promise.resolve();
+      return unsubscribe;
     },
   };
 }
