@@ -113,7 +113,7 @@ in order: all catch-up balls first, then live ones.
 provider request is aborted after `LLM_TIMEOUT_MS`, and there are no retries. It returns text or
 throws. With no API keys it throws at once, so every caller drops to its fallback.
 
-**Ask the match** (`POST /api/matches/:id/ask { question }` → `{ answer }`; 1–300 characters,
+**Ask the match** (`POST /api/matches/:id/ask { question }` → `{ answer, refused }`; 1–300 characters,
 login required, 10 questions per minute per user):
 
 1. `server/src/lib/facts.js` builds the facts from MongoDB for the match's current cycle:
@@ -220,11 +220,35 @@ Vite proxies `/api` and `/ws` to `VITE_API_URL`.
   - **Screen readers:** a visually hidden `aria-live="polite"` region announces the score, at most
     once every 10 s, always ending on the latest score.
   - **Layout:** one column from 320 px; from 48rem the scoreboard and this over sit in a sticky left
-    column beside the feed.
+    column beside the tabs.
+- **Tabs** (`src/match/Tabs.jsx`): Commentary, Predict, Board, Chat and Ask, as ARIA tabs with one
+  tab stop. Left/Right move and select (wrapping), Home/End jump. Panels stay mounted while hidden,
+  so a half-typed message survives switching tabs.
+  - **Predict:** a card for the next over (the one after the latest ball's over) with buttons for
+    `0-5`, `6-10` and `11+`. After a pick it shows "Locked in". It shows a locked state when the
+    server answers 409 (the over has started) or when no over is left in the innings. When a
+    predicted over is scored, the `leaderboard` event brings up a toast with the runs and points.
+  - **Board:** the leaderboard, loaded on each `live` and then replaced by each `leaderboard`
+    event. My row is highlighted and marked `aria-current` and "(you)".
+  - **Chat:** history loaded on each `live` (so a reconnect fills the gap), then `chat` events,
+    deduplicated by id. The composer counts code points (an emoji is one) against 280. Errors show
+    inline: 429 shows "Try again in Ns" from `Retry-After` and disables Send until then; 422 says
+    the message was blocked and keeps the text to edit.
+  - **Ask:** a question box, a loading state, the answer, a refusal shown differently
+    (`refused: true`), and errors including a 429 countdown.
+  - Guests can read every tab; Predict, Chat and Ask show "Log in to …" instead of their controls.
+- **Admin simulator control** (`src/match/SimulatorControls.jsx`): Start, Stop, Reset (asks to
+  confirm) and speed, rendered only when `user.role === 'admin'`. The server checks the role as
+  well.
+- State shared by the tabs (leaderboard, chat, my picks, the toast) lives in
+  `src/hooks/useMatchActivity.js`, which gets every socket message through `useMatchSocket`'s
+  `onMessage`.
 - **Tests:** `npm test -w client` runs Vitest with jsdom and Testing Library. The socket hook and
   the match centre are tested against a mock WebSocket: reconnecting with `since`, the score
   following each ball, commentary landing on the right ball, late duplicates being ignored, the
-  caught-up banner and the throttled announcer.
+  caught-up banner and the throttled announcer. Each tab has tests for its states (loading, empty,
+  error, locked, 429 countdown, 422 blocked, refusal), plus keyboard tests for the tabs and
+  admin-only visibility of the simulator control.
 
 ## Scripts (run from the repo root)
 
@@ -350,8 +374,9 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
     Every wicket is credited to the bowler, since the engine has no run-out or fielder data.
   - Balls faced exclude wides. The bowler is charged everything except byes and leg-byes.
   - Facts cover the match's current cycle, since the demo loops.
-  - The response is exactly `{ answer }`. Whether it came from the LLM, a refusal or the fallback
-    is only logged.
+  - The response is `{ answer, refused }`. `refused` is true when the answer is the standard
+    refusal (added with the client's Ask tab, so it can show refusals differently without matching
+    text). Whether an answer came from the LLM or the fallback is only logged.
   - The number check only sees digits. A number written as a word ("fourteen") is not checked.
   - The ask rate limit is per user across all matches, kept in memory like chat's.
 - **2026-12-22 — Client foundation.** These are assumptions to confirm:
@@ -373,3 +398,13 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
     read). A 2–3 s ball interval would otherwise talk over the user.
   - The caught-up banner appears only after a dropped connection, not for the history loaded when
     the page opens.
+- **2026-12-22 — Predict, Board, Chat and Ask tabs.**
+  - The server has no "my predictions" endpoint, so the client remembers my picks in memory and
+    works out the toast's points itself (same 10/3/0 rule). After a reload, the toast for a pick
+    made before the reload does not appear; the points still count on the Board.
+  - "Next over" is the over after the latest ball's over, so fans pick while the current over is
+    bowled. In the last over of an innings there is nothing left to predict until the chase starts.
+  - A 409 `DUPLICATE` (already predicted) is shown as "You already predicted over N", not as an error.
+  - Ask now returns `refused`, a small additive server change, so the client does not depend on the
+    refusal's wording.
+  - Reset asks for confirmation, since it restarts the match for everyone watching.
