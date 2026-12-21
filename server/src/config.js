@@ -10,6 +10,7 @@ export function getConfig() {
     ballIntervalMs: Number(process.env.BALL_INTERVAL_MS) || 2000,
     simSeed: process.env.SIM_SEED || 'demo',
     simAutostart: process.env.SIM_AUTOSTART !== 'false',
+    llmModerationTimeoutMs: Number(process.env.LLM_MODERATION_TIMEOUT_MS) || 1500,
     bcryptRounds: process.env.NODE_ENV === 'test' ? 4 : 10,
   };
   if (!config.jwtSecret) throw new Error('JWT_SECRET is not set');

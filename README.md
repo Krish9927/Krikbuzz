@@ -55,6 +55,25 @@ When an over completes (6th legal ball, or the innings ends mid-over) its predic
 `leaderboard` holds `{ rank, userId, name, points, exact, predictions }`, sorted by points, then
 exact hits, then name. Equal points and exact hits share a rank (1, 2, 2, 4).
 
+Chat body: `{ text }`, trimmed, 1–280 characters (an emoji counts as one).
+`message` is `{ id, matchId, userId, name, text, createdAt }`. History returns the latest `limit`
+messages (default 50, at most 100), oldest first. A message goes through these steps in order:
+
+1. **Rate limit:** a sliding window of 5 messages per 10 s per user per match. Over the limit gives
+   `429 RATE_LIMITED` with `Retry-After` set to the seconds until the oldest message leaves the
+   window. Every attempt counts, blocked ones included.
+2. **Local blocklist** (`server/src/lib/blocklist.js`, English and Hinglish). Text is normalized
+   first: lowercase, accents stripped, leetspeak (`0→o`, `1→i`, `@→a`, `$→s`…), separators such as
+   `f.u.c.k` removed, repeated letters collapsed. Short terms like `ass` only match whole words, so
+   "class" and "pass" are fine.
+3. **LLM classifier:** `llm.classifyAbuse(text)` from `server/src/lib/llm.js`, a fake until the AI
+   branch. If it takes longer than `LLM_MODERATION_TIMEOUT_MS` (default 1500) or fails, the local
+   verdict stands.
+
+A blocked message gets `422 MESSAGE_BLOCKED` with `details: [{ reason: "blocklist" | "classifier" }]`.
+It is not stored and not broadcast. An accepted one is stored in `chats` and sent to watchers as a
+`chat` event.
+
 Simulate body: `{ "action": "start" | "stop" | "reset" }` or
 `{ "action": "speed", "intervalMs": 100..60000 }`. `simulator` is `{ matchId, running, intervalMs }`.
 
@@ -195,3 +214,14 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
     only updates predictions where `scoredAt` is null, so re-running it is safe. A `leaderboard`
     event goes out only when something new was scored.
   - Predictions for overs that end up never bowled (the innings ended early) stay unscored.
+- **2026-12-21 — Chat and moderation.** CLAUDE.md's "Fan chat" section was not available, so
+  these are assumptions to confirm:
+  - Order of checks: auth → validation → match exists → rate limit → blocklist → LLM.
+  - Blocked attempts count towards the rate limit, so the filter cannot be probed at full speed.
+  - The rate limiter is in memory per server process. It moves to Redis with `feat/redis-scale`.
+  - When the classifier times out or errors, a message that passed the blocklist is accepted. Each
+    stored message keeps `moderatedBy` (`llm` or `local-fallback`) for auditing, but it is not
+    returned to clients.
+  - Chat history is public, like the rest of the match. Only posting needs a login.
+  - Names shown in chat are the user's name, or `Fan <last 4 of id>` (the same helper as the
+    leaderboard). Emails are never exposed.
