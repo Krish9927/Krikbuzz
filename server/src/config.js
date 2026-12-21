@@ -7,6 +7,9 @@ export function getConfig() {
     jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
     adminEmail: process.env.ADMIN_EMAIL,
     adminPassword: process.env.ADMIN_PASSWORD,
+    ballIntervalMs: Number(process.env.BALL_INTERVAL_MS) || 2000,
+    simSeed: process.env.SIM_SEED || 'demo',
+    simAutostart: process.env.SIM_AUTOSTART !== 'false',
     bcryptRounds: process.env.NODE_ENV === 'test' ? 4 : 10,
   };
   if (!config.jwtSecret) throw new Error('JWT_SECRET is not set');
