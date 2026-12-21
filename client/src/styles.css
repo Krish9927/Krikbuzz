@@ -327,3 +327,211 @@ h2 {
     animation: none !important;
   }
 }
+
+/* ---- Match centre ---------------------------------------------------------------- */
+.page-wide {
+  max-width: 72rem;
+}
+.back {
+  margin: 0 0 0.75rem;
+}
+.match-centre-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.75rem;
+}
+.match-centre-top h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.match-centre-grid {
+  display: grid;
+  gap: 0.75rem;
+}
+.match-centre-main {
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+}
+.result {
+  font-weight: 700;
+  margin: 0 0 0.75rem;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: var(--surface-2);
+}
+.pill-live {
+  color: var(--accent);
+}
+.pill-live .dot {
+  animation: pulse 1.2s infinite;
+}
+.pill-pending {
+  color: #ffd166;
+}
+.pill-error {
+  color: var(--danger);
+}
+
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding: 0.5rem 0.9rem;
+  margin-bottom: 0.75rem;
+  border-radius: var(--radius);
+  background: rgba(61, 220, 132, 0.12);
+  border: 1px solid var(--accent);
+}
+
+.scoreboard-team {
+  font-size: 1rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.scoreboard-score {
+  font-size: 2.5rem;
+  font-weight: 800;
+  margin: 0.25rem 0;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.scoreboard-overs {
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+.scoreboard-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem 1rem;
+  margin: 0.5rem 0 0;
+}
+.scoreboard-stats div {
+  min-width: 0;
+}
+.scoreboard-stats dt {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.scoreboard-stats dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.this-over h2,
+.feed h2 {
+  font-size: 0.9rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin: 0 0 0.5rem;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.25rem;
+  height: 2.25rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  font-weight: 800;
+  background: var(--surface-2);
+  font-variant-numeric: tabular-nums;
+}
+.chip-four {
+  background: #2f6fed;
+  color: #fff;
+}
+.chip-six {
+  background: #8c3df0;
+  color: #fff;
+}
+.chip-wicket {
+  background: var(--live);
+  color: #fff;
+}
+.chip-extra {
+  background: #ffd166;
+  color: #2b2100;
+}
+.chip-dot {
+  color: var(--muted);
+}
+
+.feed-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.feed-item {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: start;
+  gap: 0.25rem 0.6rem;
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 0.6rem 0.75rem;
+}
+.feed-label {
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  padding-top: 0.45rem;
+}
+.feed-text {
+  margin: 0;
+  padding-top: 0.35rem;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+@media (max-width: 22rem) {
+  .scoreboard-score {
+    font-size: 2rem;
+  }
+  .scoreboard-stats {
+    grid-template-columns: 1fr;
+  }
+}
+@media (min-width: 48rem) {
+  .match-centre-top h1 {
+    font-size: 1.75rem;
+  }
+  .match-centre-grid {
+    grid-template-columns: minmax(18rem, 2fr) 3fr;
+    align-items: start;
+  }
+  .match-centre-main {
+    position: sticky;
+    top: 4.5rem;
+  }
+}
