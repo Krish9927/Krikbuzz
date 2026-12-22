@@ -793,3 +793,47 @@ h2 {
   margin: 0.5rem 0 0;
   font-size: 0.8rem;
 }
+
+/* ---- Offline, wicket alerts, voice --------------------------------------------- */
+.banner-offline {
+  background: rgba(255, 209, 102, 0.12);
+  border-color: #ffd166;
+}
+.alert-toggle {
+  margin: 0 0 0.75rem;
+  font-size: 0.9rem;
+}
+.button-secondary {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.mic {
+  min-width: 2.75rem;
+}
+.mic-on {
+  background: var(--live);
+  color: #fff;
+  animation: pulse 1.2s infinite;
+}
+.voice-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  margin-top: 0.5rem;
+}
+.voice-row p {
+  margin: 0;
+}
+.checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mic-on {
+    animation: none;
+  }
+}
