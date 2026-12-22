@@ -49,6 +49,8 @@ export function getConfig() {
     adminEmail: process.env.ADMIN_EMAIL,
     adminPassword: process.env.ADMIN_PASSWORD,
     ballIntervalMs: Number(process.env.BALL_INTERVAL_MS) || 2000,
+    // Pause after the last ball of each over; 0 turns it off.
+    overBreakMs: wholeNumber(process.env.OVER_BREAK_MS, 5000),
     simSeed: process.env.SIM_SEED || 'demo',
     simAutostart: process.env.SIM_AUTOSTART !== 'false',
     groqApiKey: process.env.GROQ_API_KEY || undefined,

@@ -70,6 +70,12 @@ export function Scoreboard({ score }) {
   );
 }
 
+/** True when the over's last legal ball has been bowled. */
+const overDone = (balls) => {
+  const last = balls.at(-1);
+  return Boolean(last?.isLegal && last.ballInOver === 6);
+};
+
 export function ThisOver({ balls }) {
   return (
     <section className="this-over card" aria-labelledby="this-over-title">
@@ -77,13 +83,20 @@ export function ThisOver({ balls }) {
       {balls.length === 0 ? (
         <p className="muted">Waiting for the first ball…</p>
       ) : (
-        <ol className="chips" aria-label={`Over ${balls[0].over + 1}`}>
-          {balls.map((b) => (
-            <li key={b.seq}>
-              <BallChip ball={b} />
-            </li>
-          ))}
-        </ol>
+        <>
+          <ol className="chips" aria-label={`Over ${balls[0].over + 1}`}>
+            {balls.map((b) => (
+              <li key={b.seq}>
+                <BallChip ball={b} />
+              </li>
+            ))}
+          </ol>
+          {overDone(balls) && (
+            <p className="over-break muted" data-testid="over-break">
+              End of over {balls[0].over + 1} · short break before the next one
+            </p>
+          )}
+        </>
       )}
     </section>
   );
