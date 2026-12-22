@@ -39,7 +39,9 @@ Errors always look like `{ "error": { "code": "...", "message": "...", "details"
 | GET    | `/api/matches/:id/chat?limit=N`  | -              | `200 { messages }`        | 404                     |
 | POST   | `/api/matches/:id/ask`           | Bearer         | `200 { answer, refused }` | 400, 401, 404, 429      |
 | GET    | `/api/matches/:id/summaries`     | -              | `200 { summaries }`       | 404                     |
+| GET    | `/api/matches/:id/archives`      | -              | `200 { archives }`        | 404                     |
 | POST   | `/api/matches/:id/simulate`      | Bearer (admin) | `200 { simulator }`       | 400, 401, 403, 404      |
+| POST   | `/api/admin/cleanup`             | Bearer (admin) | `200 { cleanup }`         | 400, 401, 403, 409      |
 
 `user` is `{ id, name, email, role }`, with `role` either `fan` or `admin`. Signup body:
 `{ name?, email, password }` (password 8–100 characters). Login body: `{ email, password }`.
@@ -61,8 +63,10 @@ It applies to the match's current `cycle`. Errors:
 
 When an over completes (6th legal ball, or the innings ends mid-over) its predictions are scored:
 10 points for the exact bucket, 3 for an adjacent one, 0 otherwise. The over's runs include extras.
-`leaderboard` holds `{ rank, userId, name, points, exact, predictions }`, sorted by points, then
-exact hits, then name. Equal points and exact hits share a rank (1, 2, 2, 4).
+`leaderboard` holds `{ rank, userId, name, points, exact, predictions }` for the match's current
+cycle, sorted by points, then exact hits, then name. Equal points and exact hits share a rank
+(1, 2, 2, 4). The board starts from zero when the match restarts; each finished cycle keeps its
+top 20 in its archive (see [Data retention](#data-retention)).
 
 Chat body: `{ text }`, trimmed, 1–280 characters (an emoji counts as one).
 `message` is `{ id, matchId, userId, name, text, createdAt }`. History returns the latest `limit`
@@ -102,6 +106,7 @@ Connect to `ws://<host>/ws?matchId=<id>&since=<lastSeqYouHave>[&token=<jwt>]`. M
 | `chat`            | a new chat message                     | `message`                           |
 | `leaderboard`     | an over was scored                     | `over, leaderboard`                 |
 | `innings_summary` | an innings ended                       | `matchId, summary`                  |
+| `archive`         | a finished match was archived          | `archive`                           |
 | `error`           | just before a 4400 / 4401 / 4404 close | `code, message`                     |
 
 On reconnect, pass the last `seq` you received as `since`. You get every later ball exactly once,
@@ -193,6 +198,59 @@ battingTeam, runs, wickets, overs, highlights, source: "llm" | "template", creat
   current cycle's summaries.
 - **Client:** shows a card per innings under "This over", latest first. The cards reload on every
   `live`, update on `innings_summary`, and clear on `cycle`.
+
+## Data retention
+
+The demo match restarts about every 30 minutes, so without cleanup MongoDB would fill up with balls,
+predictions and chat of matches nobody watches any more. A finished cycle is boiled down to one
+small archive document, and its bulky rows are then deleted.
+
+- **Archive first** (`server/src/lib/archive.js`, collection `matchArchives`):
+  - When a match ends, after its last innings summary is stored, one document is written per
+    cycle. It holds the teams, result, final score of each innings, top scorer, top
+    wicket-taker, the innings summaries, the leaderboard top 20, and the counts of balls,
+    predictions, chat and summaries that will be removed.
+  - It is idempotent (unique on `matchId + cycle`) and broadcast as an `archive` event.
+  - Writing it sets `finishedAt` on the cycle's balls and predictions, which starts their TTL
+    backstop.
+  - `GET /api/matches/:id/archives` lists the latest 10, newest first. The match page shows the
+    latest 5 under **Previous matches**.
+- **Delete second** (`server/src/jobs/cleanup.js`, `runCleanup({ dryRun })`):
+  - For every match, a cycle `c` is deleted when `c < current cycle − RETENTION_KEEP_CYCLES` and
+    `RETENTION_GRACE_MINUTES` have passed since it ended (the archive's `endedAt`).
+  - A cycle without an archive (a crash, an admin reset) is archived first. If that archive can't
+    be written, nothing of that cycle is deleted.
+  - Balls, predictions, chat and summaries are deleted in batches of 5000. Each batch finds ids
+    through the `(matchId, cycle)` indexes and deletes them by `_id`, with a short pause between
+    batches. Counts are logged per collection.
+  - The cycle's Redis leaderboard keys are removed too. Rate-limit keys are not per cycle and
+    expire by themselves.
+  - It never touches the live cycle, the match documents (which hold `lastSeq`, the seq counter,
+    so seqs keep increasing), or users.
+  - The archive records `purgedAt` and what was removed.
+- **When it runs** (`server/src/jobs/scheduler.js`):
+  - A node-cron sweep on `CLEANUP_CRON` (default every 10 minutes) is the safety net, and also
+    catches anything a restart lost.
+  - A one-off run is scheduled for when the grace period after each match ends.
+  - Every run takes a lock first, so with two instances only one runs at a time: Redis
+    `SET NX PX` when `REDIS_URL` is set, otherwise a `locks` document taken with
+    `findOneAndUpdate` and an expiry.
+- **TTL backstops** (created at boot by `server/src/db.js`, and adjusted in place if the
+  setting changes):
+  - chat expires `CHAT_TTL_HOURS` (48) after it was posted;
+  - balls and predictions expire `RETENTION_TTL_HOURS` (24) after their cycle was archived.
+  - So MongoDB removes them even if the cleanup never runs.
+- **Admin:** `POST /api/admin/cleanup` with `{ "dryRun": true }` returns what would be deleted,
+  per match and cycle, and changes nothing, not even archives. `{ "dryRun": false }` deletes it.
+  It answers 409 while another run holds the lock.
+- **Clients keep working:**
+  - A reconnect with an old `since` gets the balls that still exist, in order. The first one is
+    the start of the oldest kept cycle.
+  - The client accepts a jump in `seq` only at the start of a new cycle. A jump inside its
+    current cycle makes it reconnect from its last `seq`, once.
+  - The ring buffer and the live cycle's leaderboard are not touched.
+- **The leaderboard is per cycle:** each match starts from zero, and each archive keeps the final
+  top 20. This replaces the all-time board, which deleting old predictions would have broken.
 
 ## Live feed internals
 
@@ -375,7 +433,7 @@ With `REDIS_URL` set, any number of instances can run behind a load balancer.
 | ----------------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |
 | Live hub          | in-process `EventEmitter` | pub/sub on `match:<id>`: every instance subscribes for the matches its sockets watch and fans out locally |
 | Chat / Ask limits | in-memory sliding window  | sorted set per user, one atomic Lua script using Redis's clock: one shared limit per user                 |
-| Leaderboard       | MongoDB aggregate         | sorted set `lb:<id>` (points × 10⁶ + exact) plus a count hash, MongoDB as fallback                        |
+| Leaderboard       | MongoDB aggregate         | sorted set `lb:<id>:<cycle>` (points × 10⁶ + exact) plus a count hash, MongoDB as fallback                |
 | Simulator         | runs on the one process   | runs only on the **leader**, holder of `sim:lock:<id>`                                                    |
 
 All keys and channels get `REDIS_PREFIX` in front. Redis 6.2 or newer is required (for
@@ -404,7 +462,8 @@ All keys and channels get `REDIS_PREFIX` in front. Redis 6.2 or newer is require
   the desired running flag and speed in MongoDB and forwards the command on `sim:control:<id>`.
 - **Leaderboard writes:**
   - Only the leader scores overs, so it is the only writer to the sorted set.
-  - When it takes over a match, it rebuilds the set from MongoDB before generating balls.
+  - When it takes over a match, it rebuilds the current cycle's set from MongoDB before
+    generating balls. A new cycle starts with an empty, built set.
   - Reads fall back to MongoDB until a match has been built, or if Redis errors.
 - **Failure behaviour:** when Redis is unreachable, rate limits fail open, the leaderboard reads
   MongoDB, and the simulator stops (no leader). The live hub can't work without Redis in this
@@ -523,7 +582,8 @@ exact steps, every environment variable, the CORS/WSS setup and the keep-alive o
   - A prediction belongs to the match's current `cycle`, because the demo loops and overs repeat.
     The unique index is `{ matchId, cycle, innings, over, userId }`.
   - You can predict any over that can still be bowled, including innings 2 while innings 1 is on.
-  - The leaderboard totals every cycle of the match, capped at the top 100.
+  - The leaderboard totals every cycle of the match, capped at the top 100. (Changed on
+    2026-12-22: the board is now per cycle, see Data retention.)
   - Users without a name are shown as `Fan <last 4 of id>`, so emails are never exposed.
   - Scoring runs inside `ingestBall` after the publish, and a failure is logged, not thrown. It
     only updates predictions where `scoredAt` is null, so re-running it is safe. A `leaderboard`
@@ -653,3 +713,30 @@ exact steps, every environment variable, the CORS/WSS setup and the keep-alive o
   - Voice uses the browser's language; the server's answer is in English either way.
   - The icons are generated by a script (`client/scripts/make-icons.mjs`) instead of being drawn
     by hand, so they can be remade if the design changes.
+- **2026-12-22 — Data retention.**
+  - CLAUDE.md is not in the repo, so the branch prompt was the spec. Its choices are below.
+  - Leaderboard: you chose per cycle. The all-time board can't survive deleting old predictions.
+    The Redis key is now `lb:<match>:<cycle>`, and cleanup deletes the old `lb:<match>` keys.
+  - "Status finished" is the match's `completed` status. The seq counter is the match document's
+    `lastSeq`; there is no separate counter document. Cleanup never writes match documents.
+  - Chat had no `cycle`. New messages store it. Older messages have none, so only their 48 h
+    TTL removes them.
+  - New dependency `node-cron`, which you asked for, for the sweep schedule.
+  - Defaults:
+    - `RETENTION_KEEP_CYCLES=1` keeps the previous match next to the live one.
+    - `RETENTION_GRACE_MINUTES=30`.
+    - `RETENTION_TTL_HOURS=24` (the balls and predictions backstop, which wasn't specified). It
+      must stay well above the time `KEEP_CYCLES` covers, or the backstop removes a kept cycle
+      early. With 30-minute cycles, 24 h is far above it.
+  - Deletion waits for the archive's `endedAt`. A cycle reset before its end gets an archive with
+    status `abandoned` and the time of its last ball.
+  - Dry run writes nothing, not even the missing archives. So "would delete" can include cycles
+    whose archive the real run will write first.
+  - The one-off run after a match fires when that match's grace period is over. With
+    `KEEP_CYCLES=1` that match is still kept; the run removes the cycle before it. Either way,
+    the cron sweep re-checks every 10 minutes.
+  - Rate-limit keys aren't per cycle (they are per user, with their own expiry), so there are no
+    per-cycle rate-limit keys to delete.
+  - A lock lease lasts 10 minutes and is released at the end of each run. A run longer than
+    that could overlap with the next one. Deletes are idempotent, so the worst case is wasted
+    work.
