@@ -19,6 +19,7 @@ import { buildFacts } from '../lib/facts.js';
 import { askMatch, REFUSAL } from '../ai/ask.js';
 import { createRateLimiter } from '../lib/rateLimit.js';
 import { listSummaries } from '../lib/summaries.js';
+import { listArchives } from '../lib/archive.js';
 
 const simulateSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start') }),
@@ -138,16 +139,23 @@ matchesRouter.post('/:id/predictions', requireAuth, async (req, res) => {
 });
 
 matchesRouter.get('/:id/leaderboard', async (req, res) => {
-  if (!(await Match.exists({ _id: req.params.id }))) {
-    return sendError(res, 404, 'NOT_FOUND', 'Match not found');
-  }
-  res.json({ leaderboard: await leaderboard(req.params.id) });
+  const match = await Match.findById(req.params.id).select('cycle').lean();
+  if (!match) return sendError(res, 404, 'NOT_FOUND', 'Match not found');
+  res.json({ leaderboard: await leaderboard(req.params.id, match.cycle) });
 });
 
 matchesRouter.get('/:id/summaries', async (req, res) => {
   const match = await Match.findById(req.params.id).select('cycle').lean();
   if (!match) return sendError(res, 404, 'NOT_FOUND', 'Match not found');
   res.json({ summaries: await listSummaries(req.params.id, match.cycle) });
+});
+
+/** Finished cycles of the match ("previous matches"), newest first. */
+matchesRouter.get('/:id/archives', async (req, res) => {
+  if (!(await Match.exists({ _id: req.params.id }))) {
+    return sendError(res, 404, 'NOT_FOUND', 'Match not found');
+  }
+  res.json({ archives: await listArchives(req.params.id) });
 });
 
 matchesRouter.get('/', async (req, res) => {

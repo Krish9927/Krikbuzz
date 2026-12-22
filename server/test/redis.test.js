@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { startDb, clearDb, stopDb } from './helpers/db.js';
 import { redisUrl, startRedis, quietLog } from './helpers/redis.js';
@@ -16,6 +16,10 @@ import { ensureMatch } from '../src/lib/matches.js';
 import { ingestBall } from '../src/lib/ingest.js';
 import { Prediction } from '../src/models/Prediction.js';
 import { User } from '../src/models/User.js';
+import { Match } from '../src/models/Match.js';
+import { MatchArchive } from '../src/models/MatchArchive.js';
+import { runCleanup, setCleanupLockFactory, LOCK_NAME } from '../src/jobs/cleanup.js';
+import { createRedisLock } from '../src/jobs/lock.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const waitUntil = async (fn, timeoutMs = 3000) => {
@@ -178,7 +182,8 @@ describe.skipIf(!redisUrl())('with Redis', () => {
     beforeEach(async () => {
       await clearDb();
       store = createRedisLeaderboard(a);
-      await store.clear(M);
+      await store.clear(M, 1);
+      await store.clear(M, 2);
       users = await User.create(
         ['Bea', 'Ann', 'Cid'].map((name) => ({ name, email: `${name}@x.io`, passwordHash: 'x' })),
       );
@@ -186,14 +191,14 @@ describe.skipIf(!redisUrl())('with Redis', () => {
 
     it('ignores adds until rebuilt, then ranks points, exact hits, then name', async () => {
       const [bea, ann, cid] = users.map((u) => u._id.toString());
-      expect(await store.add(M, bea, 10, true)).toBe(false);
-      expect(await store.top(M, 100)).toBeNull();
+      expect(await store.add(M, 1, bea, 10, true)).toBe(false);
+      expect(await store.top(M, 1, 100)).toBeNull();
 
-      await store.rebuild(M, [{ userId: bea, points: 10, exact: 1, predictions: 1 }]);
-      expect(await store.add(M, ann, 10, true)).toBe(true);
-      expect(await store.add(M, cid, 3, false)).toBe(true);
-      expect(await store.add(M, cid, 10, true)).toBe(true);
-      expect(await store.top(M, 100)).toEqual([
+      await store.rebuild(M, 1, [{ userId: bea, points: 10, exact: 1, predictions: 1 }]);
+      expect(await store.add(M, 1, ann, 10, true)).toBe(true);
+      expect(await store.add(M, 1, cid, 3, false)).toBe(true);
+      expect(await store.add(M, 1, cid, 10, true)).toBe(true);
+      expect(await store.top(M, 1, 100)).toEqual([
         { userId: cid, points: 13, exact: 1, predictions: 2 },
         // Bea and Ann tie on score; Redis orders ties by member, leaderboard() re-sorts by name.
         expect.objectContaining({ points: 10, exact: 1, predictions: 1 }),
@@ -201,7 +206,7 @@ describe.skipIf(!redisUrl())('with Redis', () => {
       ]);
 
       setLeaderboardStore(store);
-      const rows = await leaderboard(M);
+      const rows = await leaderboard(M, 1);
       expect(rows.map((r) => [r.rank, r.name, r.points])).toEqual([
         [1, 'Cid', 13],
         [2, 'Ann', 10],
@@ -218,20 +223,105 @@ describe.skipIf(!redisUrl())('with Redis', () => {
       await predict(users[0], 0, '0-5');
       await predict(users[1], 0, '11+');
       for (let i = 0; i < 6; i++) await ingestBall(M, { runs: 1 }); // over 0: 6 runs -> 6-10, scored
-      const fromDb = await leaderboard(M);
+      const fromDb = await leaderboard(M, 1);
 
       setLeaderboardStore(store);
-      await rebuildLeaderboard(M);
-      expect(await leaderboard(M)).toEqual(fromDb);
+      await rebuildLeaderboard(M); // the current cycle, 1
+      expect(await leaderboard(M, 1)).toEqual(fromDb);
 
       await predict(users[2], 1, '6-10');
       await predict(users[0], 1, '6-10');
       for (let i = 0; i < 6; i++) await ingestBall(M, { runs: 1 }); // over 1 scored into Redis
-      const fromRedis = await leaderboard(M);
+      const fromRedis = await leaderboard(M, 1);
       setLeaderboardStore(null);
-      expect(fromRedis).toEqual(await leaderboard(M)); // same as a fresh MongoDB aggregate
+      expect(fromRedis).toEqual(await leaderboard(M, 1)); // same as a fresh MongoDB aggregate
       expect(fromRedis[0]).toMatchObject({ name: 'Bea', points: 13, predictions: 2 });
       expect(await scoreOver({ matchId: M, cycle: 1, innings: 1, over: 1 })).toBe(0); // idempotent
+    });
+  });
+
+  describe('Redis leaderboard per cycle', () => {
+    const M = 'lbc';
+    it('keeps cycles apart, clears one cycle, and removes the old all-cycles keys', async () => {
+      const store = createRedisLeaderboard(a);
+      await store.rebuild(M, 1, [{ userId: 'u1', points: 10, exact: 1, predictions: 1 }]);
+      await store.rebuild(M, 2, []);
+      expect(await store.add(M, 2, 'u2', 3, false)).toBe(true);
+      expect(await store.top(M, 1, 10)).toEqual([
+        { userId: 'u1', points: 10, exact: 1, predictions: 1 },
+      ]);
+      expect(await store.top(M, 2, 10)).toEqual([
+        { userId: 'u2', points: 3, exact: 0, predictions: 1 },
+      ]);
+
+      expect(await store.clear(M, 1)).toBe(3);
+      expect(await store.top(M, 1, 10)).toBeNull();
+      expect(await store.top(M, 2, 10)).toHaveLength(1);
+
+      await a.client.set(`${a.prefix}lb:${M}`, 'x');
+      await a.client.set(`${a.prefix}lb:${M}:built`, '1');
+      expect(await store.clearLegacy(M)).toBe(2);
+      expect(await store.top(M, 2, 10)).toHaveLength(1); // the per-cycle keys survive
+      await store.clear(M, 2);
+    });
+  });
+
+  describe('retention cleanup with Redis', () => {
+    const M = 'ret';
+    afterEach(() => {
+      setLeaderboardStore(null);
+      setCleanupLockFactory(null);
+    });
+
+    it("removes a deleted cycle's leaderboard keys and keeps the live cycle's", async () => {
+      await clearDb();
+      await ensureMatch({ id: M, title: 'R', teams: ['A', 'B'], maxOvers: 20 });
+      const [user] = await User.create([{ name: 'Ann', email: 'ann@r.io', passwordHash: 'x' }]);
+      await Prediction.create(
+        [1, 2].map((cycle) => ({
+          matchId: M,
+          cycle,
+          innings: 1,
+          over: 0,
+          userId: user._id,
+          bucket: '0-5',
+          points: 10,
+          scoredAt: new Date(Date.now() - 3 * 3600_000),
+        })),
+      );
+      await Match.updateOne({ _id: M }, { $set: { cycle: 2 } });
+      const store = createRedisLeaderboard(a);
+      setLeaderboardStore(store);
+      await rebuildLeaderboard(M, 1);
+      await rebuildLeaderboard(M, 2);
+      expect(await store.top(M, 1, 10)).toHaveLength(1);
+
+      const report = await runCleanup({
+        keepCycles: 0,
+        graceMinutes: 0,
+        pauseMs: 0,
+        log: quietLog,
+      });
+      expect(report.totals.predictions).toBe(1);
+      expect(await MatchArchive.exists({ matchId: M, cycle: 1 })).toBeTruthy();
+      expect(await store.top(M, 1, 10)).toBeNull(); // cycle 1's keys are gone
+      expect(await leaderboard(M, 2)).toEqual([
+        expect.objectContaining({ name: 'Ann', points: 10 }),
+      ]);
+    });
+
+    it('two instances: only one runs the cleanup (SET NX PX lock)', async () => {
+      const instances = [a, b];
+      let n = 0;
+      setCleanupLockFactory((owner) =>
+        createRedisLock({ ...instances[n++ % 2], name: LOCK_NAME, owner, ttlMs: 60_000 }),
+      );
+      const runs = await Promise.all([
+        runCleanup({ dryRun: true, log: quietLog }),
+        runCleanup({ dryRun: true, log: quietLog }),
+      ]);
+      expect(runs.map((r) => r.ran).sort()).toEqual([false, true]);
+      expect(await a.client.exists(`${a.prefix}lock:${LOCK_NAME}`)).toBe(0); // released
     });
   });
 
