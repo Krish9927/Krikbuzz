@@ -1,5 +1,6 @@
 import { Link, NavLink } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
+import { Badge } from './Badge.jsx';
 
 export function Header() {
   const { user, isAuthenticated, logout } = useAuth();
@@ -11,7 +12,15 @@ export function Header() {
       <nav aria-label="Account">
         {isAuthenticated ? (
           <>
-            <span className="who">{user?.name || user?.email}</span>
+            <span className="who">
+              {user?.name || user?.email}
+              {user?.badge && (
+                <>
+                  {' '}
+                  <Badge badge={user.badge} />
+                </>
+              )}
+            </span>
             <button type="button" className="link-button" onClick={logout}>
               Log out
             </button>

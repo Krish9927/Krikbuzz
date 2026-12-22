@@ -31,7 +31,14 @@ describe('POST /api/auth/signup', () => {
     expect(res.status).toBe(201);
     expect(res.body).toEqual({
       token: expect.any(String),
-      user: { id: expect.any(String), name: 'Rohit', email: 'fan@example.com', role: 'fan' },
+      user: {
+        id: expect.any(String),
+        name: 'Rohit',
+        email: 'fan@example.com',
+        role: 'fan',
+        badges: { master: 0, pro: 0, specialist: 0 },
+        badge: null,
+      },
     });
     expect(JSON.stringify(res.body)).not.toMatch(/password/i);
 

@@ -1,4 +1,5 @@
 import { EmptyState, ErrorState, SkeletonList } from '../components/States.jsx';
+import { Badge } from '../components/Badge.jsx';
 
 /** Live leaderboard; my row is highlighted. rows: null while loading. */
 export function LeaderboardPanel({ rows, error, onRetry, userId }) {
@@ -28,7 +29,7 @@ export function LeaderboardPanel({ rows, error, onRetry, userId }) {
               Points
             </th>
             <th scope="col" className="num">
-              <abbr title="Exact predictions">Exact</abbr>
+              <abbr title="Correct calls: exact runs ranges and right market picks">Correct</abbr>
             </th>
           </tr>
         </thead>
@@ -45,6 +46,12 @@ export function LeaderboardPanel({ rows, error, onRetry, userId }) {
                 <th scope="row">
                   {r.name}
                   {mine && <span className="you"> (you)</span>}
+                  {r.badge && (
+                    <>
+                      {' '}
+                      <Badge badge={r.badge} />
+                    </>
+                  )}
                 </th>
                 <td className="num">{r.points}</td>
                 <td className="num">{r.exact}</td>

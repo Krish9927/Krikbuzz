@@ -125,3 +125,68 @@ describe('ResultToast', () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+describe('PredictPanel markets', () => {
+  it('offers every market with its points and sends one pick at a time', async () => {
+    const onPredict = vi.fn(async () => {});
+    renderRouted(<PredictPanel {...props({ onPredict })} />);
+    for (const name of ['Wicket', 'Sixes', 'Fours', 'Singles', 'Doubles', 'Extras']) {
+      expect(screen.getByRole('group', { name: `${name} in over 4` })).toBeInTheDocument();
+    }
+    await userEvent.click(screen.getByRole('button', { name: 'Wicket: Yes, 5 points' }));
+    expect(onPredict).toHaveBeenCalledWith(next, { market: 'wicket', option: 'yes' });
+    expect(screen.getByRole('button', { name: 'Sixes: 2+, 25 points' })).toBeEnabled();
+  });
+
+  it('shows a market pick as chosen, keeps the others open, and notes a repeat', () => {
+    const pick = {
+      bucket: '6-10',
+      markets: { wicket: 'no' },
+      status: 'duplicate',
+      duplicate: 'sixes',
+    };
+    renderRouted(<PredictPanel {...props({ picks: { '1:1:3': pick } })} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Locked in: 6-10 runs for over 4.');
+    const no = screen.getByRole('button', { name: 'Wicket: No, 2 points' });
+    expect(no).toHaveAttribute('aria-pressed', 'true');
+    expect(no).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Wicket: Yes, 5 points' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Fours: 1, 4 points' })).toBeEnabled();
+    expect(screen.getByText('Already picked for this over.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sixes: 1, 6 points' })).toBeDisabled();
+  });
+
+  it('lists every pick for the over in progress', () => {
+    renderRouted(
+      <PredictPanel
+        {...props({
+          inProgress: { cycle: 1, innings: 1, over: 2 },
+          picks: { '1:1:2': { bucket: '0-5', markets: { wicket: 'yes', sixes: '1' } } },
+        })}
+      />,
+    );
+    expect(
+      screen.getByText(/Over 3 in progress: you picked runs 0-5, wicket yes, sixes 1/),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the points of each pick in the result toast', () => {
+    render(
+      <ResultToast
+        toast={{
+          over: 2,
+          overRuns: 14,
+          actualBucket: '11+',
+          bucket: '11+',
+          markets: { wicket: 'yes', sixes: '2+' },
+          breakdown: { wicket: 5, sixes: 0, runs: 10 },
+          points: 15,
+        }}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(screen.getByTestId('result-toast')).toHaveTextContent(
+      'Over 3: 14 runs (11+). You scored +15 points (wicket +5, sixes 0, runs +10).',
+    );
+  });
+});

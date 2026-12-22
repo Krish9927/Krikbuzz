@@ -4,6 +4,7 @@ import { Match } from '../models/Match.js';
 import { createRateLimiter } from './rateLimit.js';
 import { moderate } from './moderation.js';
 import { displayName } from './users.js';
+import { badgeOf } from './badges.js';
 import { getHub } from '../realtime/hub.js';
 
 export const MAX_CHAT_CHARS = 280;
@@ -28,6 +29,7 @@ export function chatJson(c) {
     matchId: c.matchId,
     userId: c.userId.toString(),
     name: c.name,
+    badge: c.badge ?? null,
     text: c.text,
     createdAt: c.createdAt,
   };
@@ -54,7 +56,7 @@ export async function postChat({ matchId, userId, text, llmTimeoutMs }) {
   }
 
   const [user, match] = await Promise.all([
-    User.findById(userId).select('name').lean(),
+    User.findById(userId).select('name badges').lean(),
     Match.findById(matchId).select('cycle').lean(),
   ]);
   if (!user) throw new ChatError(401, 'UNAUTHORIZED', 'User no longer exists');
@@ -64,6 +66,7 @@ export async function postChat({ matchId, userId, text, llmTimeoutMs }) {
     cycle: match?.cycle ?? null,
     userId,
     name: displayName(user),
+    badge: badgeOf(user?.badges),
     text,
     moderatedBy: verdict.moderatedBy,
   });

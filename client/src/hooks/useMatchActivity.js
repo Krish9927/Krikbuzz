@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client.js';
 import { overKey, pointsFor } from '../match/score.js';
+import { marketPoints } from '../match/markets.js';
 
 const CHAT_KEEP = 100;
 
@@ -20,10 +21,13 @@ const emptyActivity = (key) => ({
   boardError: null,
   chat: null, // messages oldest first, null until loaded
   chatError: null,
-  picks: {}, // overKey -> { bucket, status: 'saved' | 'locked' | 'duplicate' }
+  // overKey -> { bucket, markets: { wicket: 'yes', ... }, status, duplicate }
+  //   status: 'saved' | 'locked' | 'duplicate'; duplicate: the pick the server said was made
+  picks: {},
   toast: null, // result of a scored over I predicted
   summaries: [], // innings summaries of the current cycle, innings 1 first
   archives: [], // finished cycles ("previous matches"), newest first
+  awards: null, // { cycle, awards: [top 3] } of the latest finished match, null until loaded
 });
 
 const ARCHIVES_KEEP = 5;
@@ -101,6 +105,12 @@ export function useMatchActivity(matchId, token) {
       .catch(() => {}); // optional extra, like the summaries
   }, [matchId, update]);
 
+  const loadAwards = useCallback(() => {
+    api(`/api/matches/${matchId}/awards`)
+      .then((data) => update((s) => ({ ...s, awards: data })))
+      .catch(() => {}); // optional extra
+  }, [matchId, update]);
+
   const onMessage = useCallback(
     (msg) => {
       switch (msg.type) {
@@ -109,6 +119,10 @@ export function useMatchActivity(matchId, token) {
           loadChat();
           loadSummaries();
           loadArchives();
+          loadAwards();
+          break;
+        case 'awards':
+          update((s) => ({ ...s, awards: { cycle: msg.cycle, awards: msg.awards } }));
           break;
         case 'innings_summary':
           update((s) => ({ ...s, summaries: mergeSummaries(s.summaries, [msg.summary]) }));
@@ -128,14 +142,20 @@ export function useMatchActivity(matchId, token) {
         case 'leaderboard': {
           boardVersion.current += 1;
           const pick = picksRef.current[overKey(msg.over)];
-          const toast = pick?.bucket
-            ? {
-                ...msg.over,
-                bucket: pick.bucket,
-                points: pointsFor(pick.bucket, msg.over.actualBucket),
-                at: Date.now(),
-              }
-            : null;
+          const markets = pick?.markets ?? {};
+          const breakdown = marketPoints(markets, msg.over.results ?? {});
+          if (pick?.bucket) breakdown.runs = pointsFor(pick.bucket, msg.over.actualBucket);
+          const toast =
+            Object.keys(breakdown).length > 0
+              ? {
+                  ...msg.over,
+                  bucket: pick.bucket ?? null,
+                  markets,
+                  breakdown,
+                  points: Object.values(breakdown).reduce((a, b) => a + b, 0),
+                  at: Date.now(),
+                }
+              : null;
           update((s) => ({
             ...s,
             board: msg.leaderboard,
@@ -148,7 +168,7 @@ export function useMatchActivity(matchId, token) {
           break;
       }
     },
-    [loadBoard, loadChat, loadSummaries, loadArchives, update],
+    [loadBoard, loadChat, loadSummaries, loadArchives, loadAwards, update],
   );
 
   /** Posts a chat message; throws ApiError (429, 422, 400, 401...) for the composer to show. */
@@ -164,22 +184,44 @@ export function useMatchActivity(matchId, token) {
     [matchId, token, update],
   );
 
-  /** Predicts `bucket` for `target` ({ cycle, innings, over }). Throws ApiError except for 409. */
+  /**
+   * Makes one pick for `target` ({ cycle, innings, over }): a runs range ('6-10', or
+   * { bucket }) or a market ({ market: 'wicket', option: 'yes' }). Picks for the same over add
+   * up. Throws ApiError except for 409 (the over started, or that pick was already made).
+   */
   const predict = useCallback(
-    async (target, bucket) => {
+    async (target, choice) => {
+      const {
+        bucket = null,
+        market = null,
+        option = null,
+      } = typeof choice === 'string' ? { bucket: choice } : choice;
       const key = overKey(target);
-      const setPick = (pick) => update((s) => ({ ...s, picks: { ...s.picks, [key]: pick } }));
+      const merge = (change) =>
+        update((s) => {
+          const prev = s.picks[key] ?? { bucket: null, markets: {}, status: 'saved' };
+          return { ...s, picks: { ...s.picks, [key]: change(prev) } };
+        });
       try {
         await api(`/api/matches/${matchId}/predictions`, {
           method: 'POST',
-          body: { innings: target.innings, over: target.over, bucket },
+          body: {
+            innings: target.innings,
+            over: target.over,
+            ...(bucket ? { bucket } : { picks: { [market]: option } }),
+          },
           token,
         });
-        setPick({ bucket, status: 'saved' });
+        merge((p) => ({
+          ...p,
+          status: 'saved',
+          duplicate: null,
+          ...(bucket ? { bucket } : { markets: { ...p.markets, [market]: option } }),
+        }));
       } catch (err) {
-        if (err.status === 409 && err.code === 'DUPLICATE')
-          setPick({ bucket: null, status: 'duplicate' });
-        else if (err.status === 409) setPick({ bucket: null, status: 'locked' });
+        if (err.status === 409 && err.code === 'DUPLICATE') {
+          merge((p) => ({ ...p, status: 'duplicate', duplicate: bucket ? 'runs' : market }));
+        } else if (err.status === 409) merge((p) => ({ ...p, status: 'locked' }));
         else throw err;
       }
     },
@@ -201,6 +243,7 @@ export function useMatchActivity(matchId, token) {
     toast: current.toast,
     summaries: current.summaries,
     archives: current.archives,
+    awards: current.awards,
     dismissToast,
     onMessage,
   };
