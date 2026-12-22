@@ -21,8 +21,8 @@ import { nextOverToPredict, overInProgress } from '../match/score.js';
 import { loadScorecard, saveScorecard } from '../offline/scorecardCache.js';
 import { useOnlineStatus } from '../offline/useOnlineStatus.js';
 import { OfflineBanner } from '../offline/OfflineBanner.jsx';
-import { useWicketAlerts } from '../notify/useWicketAlerts.js';
-import { WicketAlertToggle } from '../notify/WicketAlertToggle.jsx';
+import { useMatchAlerts } from '../notify/useMatchAlerts.js';
+import { AlertToast, MatchAlertSettings } from '../notify/MatchAlerts.jsx';
 
 /** How many recent balls to load when opening a match. */
 const HISTORY = 60;
@@ -63,7 +63,7 @@ export function MatchPage() {
   }, [loadError]);
 
   const activity = useMatchActivity(id, token);
-  const alerts = useWicketAlerts();
+  const alerts = useMatchAlerts();
   const online = useOnlineStatus();
   const feed = useMatchSocket(since === null ? null : id, {
     initialSince: since ?? 0,
@@ -161,11 +161,13 @@ export function MatchPage() {
           notices={
             <>
               {(showSaved || !online) && <OfflineBanner savedAt={saved?.savedAt} />}
-              <WicketAlertToggle
+              <MatchAlertSettings
                 permission={alerts.permission}
-                enabled={alerts.enabled}
+                prefs={alerts.prefs}
                 onToggle={alerts.toggle}
+                onEvent={alerts.setEvent}
               />
+              <AlertToast toast={alerts.toast} onDismiss={alerts.dismissToast} />
               <ResultToast toast={activity.toast} onDismiss={activity.dismissToast} />
               {user?.role === 'admin' && <SimulatorControls matchId={id} token={token} />}
             </>

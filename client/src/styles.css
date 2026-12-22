@@ -1072,3 +1072,93 @@ h2 {
 .factor-bowl .factor-side {
   color: #7fb3ff;
 }
+
+/* ---- Match alerts ------------------------------------------------------------------- */
+.alert-settings {
+  margin: 0 0 0.5rem;
+}
+.alert-settings .alert-toggle {
+  margin: 0;
+}
+.alert-choices summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.9rem;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+.alert-choices fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  border: 0;
+  margin: 0.25rem 0 0;
+  padding: 0;
+}
+.alert-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 36px;
+  cursor: pointer;
+}
+.alert-note {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+}
+.alert-toast-region {
+  position: fixed;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  width: min(28rem, calc(100% - 2rem));
+  z-index: 20;
+  pointer-events: none;
+}
+.alert-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border-left: 4px solid var(--accent);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+}
+.alert-wicket,
+.alert-hattrick {
+  border-left-color: var(--danger);
+}
+.alert-fifty,
+.alert-hundred {
+  border-left-color: #ffc94d;
+}
+.alert-emoji {
+  font-size: 1.5rem;
+}
+.alert-text {
+  flex: 1;
+  min-width: 0;
+}
+.alert-title {
+  margin: 0;
+  font-weight: 700;
+}
+.alert-body {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .alert-toast {
+    animation: alert-in 180ms ease-out;
+  }
+}
+@keyframes alert-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}

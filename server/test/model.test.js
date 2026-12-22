@@ -90,7 +90,7 @@ describe('phases and form', () => {
     ];
     const stats = balls.reduce((s, b) => nextStats(s, b, { batter: 'x', bowler: 'y' }), null);
     expect(stats.batters.x).toEqual({ runs: 4, balls: 3, fours: 1, sixes: 0, out: true });
-    expect(stats.bowlers.y).toEqual({ balls: 3, runs: 5, wickets: 1 });
+    expect(stats.bowlers.y).toEqual({ balls: 3, runs: 5, wickets: 1, streak: 1 });
   });
 });
 

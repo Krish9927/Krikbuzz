@@ -7,6 +7,7 @@ import { finishesOver, scoreOver } from './predictions.js';
 import { getCommentaryQueue } from '../ai/commentary.js';
 import { initialLineup, nextLineup } from './players.js';
 import { nextStats, upcomingBowler } from '../sim/model.js';
+import { ballEvents } from './events.js';
 import { scheduleInningsSummary } from './summaries.js';
 import { scheduleArchive } from './archive.js';
 
@@ -42,6 +43,7 @@ export async function ingestBall(matchId, outcome) {
 
     // Players (only when the match has squads): who faced and who bowled this delivery.
     let players = { batter: null, bowler: null };
+    let stats = { before: null, after: null };
     if (match.squads) {
       const lineup = current.lineup ?? initialLineup();
       const battingSquad = match.squads[current.battingTeam] ?? [];
@@ -56,7 +58,8 @@ export async function ingestBall(matchId, outcome) {
         bowler: players.bowler,
         bowlerOver: ball.over,
       };
-      update[`innings.${inningsIndex}.stats`] = nextStats(current.stats, ball, players);
+      stats = { before: current.stats, after: nextStats(current.stats, ball, players) };
+      update[`innings.${inningsIndex}.stats`] = stats.after;
     }
 
     if (state.complete) Object.assign(update, nextPhase(match, inningsIndex, state));
@@ -68,9 +71,12 @@ export async function ingestBall(matchId, outcome) {
     );
     if (!updated) continue; // someone else ingested first: re-read and retry
 
+    const batterNow = players.batter && stats.after?.batters?.[players.batter];
     const doc = await Ball.create({
       ...ball,
       ...players,
+      events: ballEvents(ball, { ...stats, ...players }),
+      batterScore: batterNow ? { runs: batterNow.runs, balls: batterNow.balls } : null,
       matchId,
       seq: updated.lastSeq,
       cycle: match.cycle,

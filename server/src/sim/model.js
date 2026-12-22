@@ -65,8 +65,11 @@ export function nextStats(stats, ball, { batter, bowler }) {
     out.batters[batter] = b;
   }
   if (bowler) {
-    const w = { balls: 0, runs: 0, wickets: 0, ...out.bowlers[bowler] };
+    const w = { balls: 0, runs: 0, wickets: 0, streak: 0, ...out.bowlers[bowler] };
     if (ball.isLegal) w.balls += 1;
+    // Wickets in consecutive legal balls by this bowler (3 = hat-trick). Wides and no-balls are
+    // not legal balls, so they neither count nor break it.
+    if (ball.isLegal) w.streak = ball.wicket ? w.streak + 1 : 0;
     // Byes and leg-byes are not the bowler's fault.
     if (ball.extra !== 'bye' && ball.extra !== 'legbye') w.runs += ball.runs;
     if (ball.wicket) w.wickets += 1;

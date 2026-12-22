@@ -104,7 +104,7 @@ describe('MatchPage offline', () => {
     expect(await screen.findByRole('heading', { name: match.title })).toBeInTheDocument();
   });
 
-  it('offers wicket alerts when the browser supports notifications', async () => {
+  it('offers match alerts when the browser supports notifications', async () => {
     const N = vi.fn();
     N.permission = 'default';
     N.requestPermission = vi.fn(async () => 'granted');
@@ -114,9 +114,9 @@ describe('MatchPage offline', () => {
     open();
     await vi.waitFor(() => expect(MockWebSocket.last).toBeDefined());
     MockWebSocket.last.serverSend({ type: 'hello', matchId: 'demo', match });
-    const bell = await screen.findByRole('button', { name: /Wicket alerts off/ });
+    const bell = await screen.findByRole('button', { name: /Match alerts off/ });
     await userEvent.click(bell);
     expect(N.requestPermission).toHaveBeenCalled();
-    expect(await screen.findByRole('button', { name: /Wicket alerts on/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Match alerts on/ })).toBeInTheDocument();
   });
 });

@@ -18,6 +18,13 @@ const ballSchema = new mongoose.Schema(
     scoreAfter: { runs: Number, wickets: Number, overs: String },
     batter: { type: String, default: null }, // on strike for this delivery
     bowler: { type: String, default: null },
+    // Alert-worthy moments, most important first: wicket, hattrick, hundred, fifty, six, four.
+    events: { type: [String], default: [] },
+    // The striker's runs and balls after this delivery (matches with squads only).
+    batterScore: {
+      type: new mongoose.Schema({ runs: Number, balls: Number }, { _id: false }),
+      default: null,
+    },
     // Filled in asynchronously by the commentary queue, after the ball is published.
     commentary: {
       type: new mongoose.Schema({ text: String, source: String }, { _id: false }),
