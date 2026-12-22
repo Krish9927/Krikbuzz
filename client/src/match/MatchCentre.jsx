@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
-import { ballChip, currentScore, describeBall, scoreAnnouncement, thisOver } from './score.js';
+import {
+  ballChip,
+  currentScore,
+  describeBall,
+  latestBallOfInnings,
+  scoreAnnouncement,
+} from './score.js';
+import { RecentOvers } from './RecentOvers.jsx';
 import { useThrottledValue } from '../hooks/useThrottledValue.js';
 
 const FEED_SIZE = 60;
@@ -70,38 +77,6 @@ export function Scoreboard({ score }) {
   );
 }
 
-/** True when the over's last legal ball has been bowled. */
-const overDone = (balls) => {
-  const last = balls.at(-1);
-  return Boolean(last?.isLegal && last.ballInOver === 6);
-};
-
-export function ThisOver({ balls }) {
-  return (
-    <section className="this-over card" aria-labelledby="this-over-title">
-      <h2 id="this-over-title">This over</h2>
-      {balls.length === 0 ? (
-        <p className="muted">Waiting for the first ball…</p>
-      ) : (
-        <>
-          <ol className="chips" aria-label={`Over ${balls[0].over + 1}`}>
-            {balls.map((b) => (
-              <li key={b.seq}>
-                <BallChip ball={b} />
-              </li>
-            ))}
-          </ol>
-          {overDone(balls) && (
-            <p className="over-break muted" data-testid="over-break">
-              End of over {balls[0].over + 1} · short break before the next one
-            </p>
-          )}
-        </>
-      )}
-    </section>
-  );
-}
-
 export function BallFeed({ balls }) {
   const newestFirst = balls.slice(-FEED_SIZE).reverse();
   return (
@@ -163,8 +138,14 @@ export function ScoreAnnouncer({ score }) {
 /**
  * The whole match centre for one feed from useMatchSocket. `aside` replaces the ball feed in the
  * second column (the match page puts its tabs there); `notices` sits under the banner; `below`
- * goes under this over (the innings summaries).
+ * goes under the recent overs (the innings summaries).
  */
+/** A new innings or cycle remounts Recent overs, so it starts collapsed again. */
+function recentKey(match, balls) {
+  const latest = latestBallOfInnings(match, balls);
+  return `${match.cycle}-${latest?.innings ?? match.currentInnings + 1}`;
+}
+
 export function MatchCentre({ feed, aside, notices, below }) {
   const score = currentScore(feed.match, feed.balls);
   return (
@@ -179,7 +160,11 @@ export function MatchCentre({ feed, aside, notices, below }) {
       <div className="match-centre-grid">
         <div className="match-centre-main">
           <Scoreboard score={score} />
-          <ThisOver balls={thisOver(feed.match, feed.balls)} />
+          <RecentOvers
+            key={recentKey(feed.match, feed.balls)}
+            match={feed.match}
+            balls={feed.balls}
+          />
           {below}
         </div>
         <div className="match-centre-aside">{aside ?? <BallFeed balls={feed.balls} />}</div>

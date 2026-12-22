@@ -4,6 +4,7 @@ import {
   isAway,
   loadAlertPrefs,
   notificationSupport,
+  PREF_KEY,
   pickAlert,
   requestNotificationPermission,
   saveAlertPrefs,
@@ -37,6 +38,15 @@ export function useMatchAlerts({ win = globalThis } = {}) {
       win.removeEventListener?.('focus', refresh);
       win.document?.removeEventListener?.('visibilitychange', refresh);
     };
+  }, [win]);
+
+  // Alerts turned on or off (or events picked) in another tab apply here too.
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key === PREF_KEY || e.key === null) setPrefs(loadAlertPrefs());
+    };
+    win.addEventListener?.('storage', onStorage);
+    return () => win.removeEventListener?.('storage', onStorage);
   }, [win]);
 
   const update = useCallback((next) => {
@@ -82,5 +92,37 @@ export function useMatchAlerts({ win = globalThis } = {}) {
 
   const dismissToast = useCallback(() => setToast(null), []);
 
-  return { permission, prefs, toggle, setEvent, toast, dismissToast, onMessage };
+  /** Asks again for notification permission (the first prompt may have been dismissed). */
+  const allow = useCallback(async () => {
+    const answer = await requestNotificationPermission(win);
+    setPermission(answer);
+    return answer;
+  }, [win]);
+
+  /** Shows a system notification now, so the fan can check their device lets them through. */
+  const [testResult, setTestResult] = useState(null); // null | 'sent' | 'failed'
+  const sendTest = useCallback(async () => {
+    const ok = await showNotification(
+      {
+        title: 'Krikbuzz alerts are working',
+        body: 'You will get alerts like this when you are away from the match.',
+        tag: 'krikbuzz-test',
+      },
+      { win, url: win.location?.href },
+    );
+    setTestResult(ok ? 'sent' : 'failed');
+  }, [win]);
+
+  return {
+    permission,
+    prefs,
+    toggle,
+    setEvent,
+    allow,
+    sendTest,
+    testResult,
+    toast,
+    dismissToast,
+    onMessage,
+  };
 }

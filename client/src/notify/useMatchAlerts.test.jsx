@@ -188,3 +188,47 @@ describe('AlertToast', () => {
     vi.useRealTimers();
   });
 });
+
+describe('background notification controls', () => {
+  it('asks again with "Allow notifications" and sends a test once allowed', async () => {
+    const win = fakeWin({ permission: 'default', answer: 'granted' });
+    turnOn();
+    const { result } = renderHook(() => useMatchAlerts({ win }));
+    expect(result.current.permission).toBe('default');
+    await act(() => result.current.allow());
+    expect(result.current.permission).toBe('granted');
+    await act(() => result.current.sendTest());
+    expect(win.Notification.mock.instances[0].title).toBe('Krikbuzz alerts are working');
+    expect(result.current.testResult).toBe('sent');
+  });
+
+  it('picks up alerts turned on in another tab', () => {
+    const listeners = {};
+    const win = {
+      ...fakeWin({ permission: 'granted' }),
+      addEventListener: (type, fn) => (listeners[type] = fn),
+      removeEventListener: () => {},
+    };
+    const { result } = renderHook(() => useMatchAlerts({ win }));
+    expect(result.current.prefs.on).toBe(false);
+    turnOn();
+    act(() => listeners.storage({ key: PREF_KEY }));
+    expect(result.current.prefs.on).toBe(true);
+  });
+
+  it('explains what to do when permission was never given, and offers a test once it is', async () => {
+    const onAllow = vi.fn();
+    const onTest = vi.fn();
+    const prefs = { ...defaultPrefs(), on: true };
+    const props = { prefs, onToggle: () => {}, onEvent: () => {}, onAllow, onTest };
+    const { rerender } = render(<MatchAlertSettings {...props} permission="default" />);
+    expect(screen.getByText(/aren.t allowed yet/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Allow notifications' }));
+    expect(onAllow).toHaveBeenCalled();
+
+    rerender(<MatchAlertSettings {...props} permission="granted" testResult="sent" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Send a test' }));
+    expect(onTest).toHaveBeenCalled();
+    expect(screen.getByText(/Test sent/)).toBeInTheDocument();
+  });
+});

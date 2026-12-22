@@ -4,7 +4,15 @@ import { ALERT_TYPES } from './matchAlerts.js';
 const TOAST_MS = 4500;
 
 /** Bell button for match alerts, the events to alert on, and a note when the browser blocks. */
-export function MatchAlertSettings({ permission, prefs, onToggle, onEvent }) {
+export function MatchAlertSettings({
+  permission,
+  prefs,
+  onToggle,
+  onEvent,
+  onAllow,
+  onTest,
+  testResult,
+}) {
   const on = prefs.on;
   return (
     <div className="alert-settings">
@@ -36,6 +44,39 @@ export function MatchAlertSettings({ permission, prefs, onToggle, onEvent }) {
             ))}
           </fieldset>
         </details>
+      )}
+      {on && permission === 'default' && (
+        <p className="muted alert-note">
+          Background notifications aren&apos;t allowed yet, so alerts only show while this page is
+          in front.{' '}
+          {onAllow && (
+            <button type="button" className="link-button" onClick={onAllow}>
+              Allow notifications
+            </button>
+          )}{' '}
+          If no prompt appears, click the icon at the left of the address bar and allow
+          notifications for this site.
+        </p>
+      )}
+      {on && permission === 'granted' && (
+        <p className="muted alert-note">
+          Background notifications are allowed: you get them when you switch tab or app.{' '}
+          {onTest && (
+            <button type="button" className="link-button" onClick={onTest}>
+              Send a test
+            </button>
+          )}
+          {testResult === 'sent' && (
+            <span role="status">
+              {' '}
+              Test sent. Don&apos;t see it? Check your system&apos;s notification settings and Do
+              Not Disturb for this browser.
+            </span>
+          )}
+          {testResult === 'failed' && (
+            <span role="alert"> This browser couldn&apos;t show the notification.</span>
+          )}
+        </p>
       )}
       {on && permission === 'denied' && (
         <p className="muted alert-note">

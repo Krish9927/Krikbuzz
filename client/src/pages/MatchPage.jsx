@@ -166,6 +166,9 @@ export function MatchPage() {
                 prefs={alerts.prefs}
                 onToggle={alerts.toggle}
                 onEvent={alerts.setEvent}
+                onAllow={alerts.allow}
+                onTest={alerts.sendTest}
+                testResult={alerts.testResult}
               />
               <AlertToast toast={alerts.toast} onDismiss={alerts.dismissToast} />
               <ResultToast toast={activity.toast} onDismiss={activity.dismissToast} />

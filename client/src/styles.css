@@ -437,7 +437,7 @@ h2 {
   overflow-wrap: anywhere;
 }
 
-.this-over h2,
+.recent-overs h2,
 .feed h2 {
   font-size: 0.9rem;
   text-transform: uppercase;
@@ -1161,4 +1161,47 @@ h2 {
     opacity: 0;
     transform: translateY(0.5rem);
   }
+}
+
+/* ---- Recent overs ------------------------------------------------------------------- */
+.over-rows {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.over-row + .over-row {
+  border-top: 1px solid var(--surface-2);
+  padding-top: 0.6rem;
+}
+.over-row-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+}
+.over-row-label {
+  font-weight: 700;
+}
+.over-row-current .over-row-label {
+  color: var(--accent);
+}
+.over-row-bowler {
+  flex: 1;
+  font-size: 0.85rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.over-row-runs {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9rem;
+}
+.over-actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.75rem;
 }
