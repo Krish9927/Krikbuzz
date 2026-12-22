@@ -34,6 +34,8 @@ export const pwaOptions = {
     navigateFallback: '/index.html',
     navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
     cleanupOutdatedCaches: true,
+    // Opens (or focuses) the match when a match-alert notification is clicked.
+    importScripts: ['sw-notify.js'],
     runtimeCaching: [
       {
         // Workbox serialises this function into the service worker, so it must be self-contained.

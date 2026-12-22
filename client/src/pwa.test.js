@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { CACHED_API, pwaOptions } from '../vite.config.js';
 
 const pattern = pwaOptions.workbox.runtimeCaching[0].urlPattern;
@@ -8,6 +9,13 @@ const req = (path, method = 'GET', origin = 'https://krikbuzz-api.onrender.com')
 });
 
 describe('PWA config', () => {
+  it('loads the notification click handler into the service worker', () => {
+    expect(pwaOptions.workbox.importScripts).toEqual(['sw-notify.js']);
+    const handler = readFileSync('public/sw-notify.js', 'utf8');
+    expect(handler).toMatch(/addEventListener\('notificationclick'/);
+    expect(handler).toMatch(/clients\.openWindow/);
+  });
+
   it('has an installable manifest', () => {
     const { manifest } = pwaOptions;
     expect(manifest.name).toBe('Krikbuzz Live');
