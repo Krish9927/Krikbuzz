@@ -74,6 +74,8 @@ export function useMatchSocket(matchId, options = {}) {
     let disposed = false;
     let dropped = false; // has this feed lost its connection at least once?
     let replayed = 0; // missed balls replayed on the current connection
+    let lastCycle = null; // cycle of the newest ball received
+    let resyncedAt = null; // lastSeq we already reconnected from to fill a gap (only once)
     lastSeqRef.current = initialSince;
 
     /** Updates this feed's state, starting fresh if the stored state is for another feed. */
@@ -86,9 +88,21 @@ export function useMatchSocket(matchId, options = {}) {
           update((s) => ({ ...s, match: msg.match ?? s.match }));
           break;
         case 'ball': {
-          const { seq } = msg.ball;
+          const { seq, cycle } = msg.ball;
           if (seq <= lastSeqRef.current) break; // dedupe: already have it
+          // Seqs have no holes within a cycle. A jump is expected only at the start of a cycle
+          // (older cycles may have been deleted by retention). A jump inside our cycle means
+          // balls were missed: reconnect from lastSeq once, and the server resends them.
+          const jump = seq > lastSeqRef.current + 1 && lastSeqRef.current > 0;
+          if (jump && Number.isInteger(cycle) && cycle === lastCycle) {
+            if (resyncedAt !== lastSeqRef.current) {
+              resyncedAt = lastSeqRef.current;
+              resync();
+              return;
+            }
+          }
           lastSeqRef.current = seq;
+          if (Number.isInteger(cycle)) lastCycle = cycle;
           if (msg.replay) replayed += 1;
           update((s) => ({
             ...s,
@@ -126,6 +140,19 @@ export function useMatchSocket(matchId, options = {}) {
           break;
       }
       onMessageRef.current?.(msg);
+    };
+
+    /** Drops the current socket and reconnects from lastSeq, like after an unexpected close. */
+    const resync = () => {
+      const old = ws;
+      old.onmessage = null;
+      old.onclose = null;
+      old.close();
+      dropped = true;
+      update((s) => ({ ...s, status: 'reconnecting' }));
+      const delay = backoffDelay(attempt, backoffRef.current);
+      attempt += 1;
+      timer = setTimeout(connect, delay);
     };
 
     const connect = () => {

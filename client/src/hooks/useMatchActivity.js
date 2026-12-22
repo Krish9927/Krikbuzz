@@ -23,7 +23,17 @@ const emptyActivity = (key) => ({
   picks: {}, // overKey -> { bucket, status: 'saved' | 'locked' | 'duplicate' }
   toast: null, // result of a scored over I predicted
   summaries: [], // innings summaries of the current cycle, innings 1 first
+  archives: [], // finished cycles ("previous matches"), newest first
 });
+
+const ARCHIVES_KEEP = 5;
+
+/** Adds or replaces archives by cycle, newest first, at most ARCHIVES_KEEP. */
+function mergeArchives(current, incoming) {
+  const byCycle = new Map(current.map((a) => [a.cycle, a]));
+  for (const a of incoming) byCycle.set(a.cycle, a);
+  return [...byCycle.values()].sort((a, b) => b.cycle - a.cycle).slice(0, ARCHIVES_KEEP);
+}
 
 /** Adds or replaces a summary (one per cycle + innings); drops other cycles' summaries. */
 function mergeSummaries(current, incoming) {
@@ -83,6 +93,14 @@ export function useMatchActivity(matchId, token) {
       .catch(() => {}); // optional extra: the match page works without it
   }, [matchId, update]);
 
+  const loadArchives = useCallback(() => {
+    api(`/api/matches/${matchId}/archives`)
+      .then(({ archives }) =>
+        update((s) => ({ ...s, archives: mergeArchives(s.archives, archives) })),
+      )
+      .catch(() => {}); // optional extra, like the summaries
+  }, [matchId, update]);
+
   const onMessage = useCallback(
     (msg) => {
       switch (msg.type) {
@@ -90,12 +108,19 @@ export function useMatchActivity(matchId, token) {
           loadBoard();
           loadChat();
           loadSummaries();
+          loadArchives();
           break;
         case 'innings_summary':
           update((s) => ({ ...s, summaries: mergeSummaries(s.summaries, [msg.summary]) }));
           break;
         case 'cycle':
-          update((s) => ({ ...s, summaries: [] })); // a new match: last cycle's cards go
+          // A new match: last cycle's cards go, and the board (per cycle) starts from zero. The
+          // version bump stops an older board fetch from bringing the old totals back.
+          boardVersion.current += 1;
+          update((s) => ({ ...s, summaries: [], board: [], boardError: null }));
+          break;
+        case 'archive':
+          update((s) => ({ ...s, archives: mergeArchives(s.archives, [msg.archive]) }));
           break;
         case 'chat':
           update((s) => ({ ...s, chat: mergeChat(s.chat ?? [], [msg.message]) }));
@@ -123,7 +148,7 @@ export function useMatchActivity(matchId, token) {
           break;
       }
     },
-    [loadBoard, loadChat, loadSummaries, update],
+    [loadBoard, loadChat, loadSummaries, loadArchives, update],
   );
 
   /** Posts a chat message; throws ApiError (429, 422, 400, 401...) for the composer to show. */
@@ -175,6 +200,7 @@ export function useMatchActivity(matchId, token) {
     predict,
     toast: current.toast,
     summaries: current.summaries,
+    archives: current.archives,
     dismissToast,
     onMessage,
   };

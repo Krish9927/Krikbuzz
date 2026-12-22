@@ -196,6 +196,52 @@ describe('Innings summaries', () => {
   });
 });
 
+describe('Previous matches and a new cycle', () => {
+  const archive = (cycle, result) => ({
+    matchId: 'demo',
+    cycle,
+    title: 'Harbour Hawks vs Desert Falcons',
+    teams: ['Harbour Hawks', 'Desert Falcons'],
+    status: 'completed',
+    result,
+    endedAt: '2026-12-22T10:00:00.000Z',
+    innings: [{ innings: 1, battingTeam: 'Harbour Hawks', runs: 150, wickets: 4, overs: '20.0' }],
+    topScorer: null,
+    topWicketTaker: null,
+    summaries: [],
+    leaderboard: [],
+    counts: { balls: 240, predictions: 0, chats: 0, summaries: 2 },
+    purgedAt: null,
+  });
+
+  it('loads previous matches on live and adds a newly archived one', async () => {
+    const { ws } = await openMatch({
+      routes: {
+        'GET /api/matches/demo/archives': () => [200, { archives: [archive(1, 'Hawks won')] }],
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Previous matches' });
+    expect(within(section).getAllByRole('listitem')).toHaveLength(1);
+
+    ws.serverSend({ type: 'archive', archive: archive(2, 'Falcons won') });
+    const items = within(section).getAllByRole('listitem');
+    expect(items.map((li) => li.querySelector('.previous-result').textContent)).toEqual([
+      'Falcons won',
+      'Hawks won',
+    ]);
+  });
+
+  it('starts the leaderboard from zero when the match restarts', async () => {
+    const { ws } = await openMatch({
+      routes: { 'GET /api/matches/demo/leaderboard': () => [200, { leaderboard: board }] },
+    });
+    await openTab('Board');
+    expect(await within(panel('Board')).findByText('Other')).toBeInTheDocument();
+    ws.serverSend({ type: 'cycle', match: summaryMatch() });
+    expect(await within(panel('Board')).findByText('No scores yet')).toBeInTheDocument();
+  });
+});
+
 describe('Admin simulator control', () => {
   it('is hidden from fans and guests', async () => {
     await openMatch({ user: fan });

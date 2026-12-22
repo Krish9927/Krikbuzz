@@ -8,7 +8,9 @@ export function LeaderboardPanel({ rows, error, onRetry, userId }) {
   if (rows.length === 0) {
     return (
       <EmptyState title="No scores yet">
-        <p className="muted">Points appear here when the first predicted over ends.</p>
+        <p className="muted">
+          Points appear here when the first predicted over ends. The board starts fresh each match.
+        </p>
       </EmptyState>
     );
   }

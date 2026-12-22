@@ -40,6 +40,45 @@ describe('useMatchSocket', () => {
     expect(result.current.lastSeq).toBe(42);
   });
 
+  it('reconnects from lastSeq once when balls are missing inside a cycle', () => {
+    const { result } = renderHook(() => useMatchSocket('demo', opts()));
+    const first = MockWebSocket.last;
+    goLive(first, [ball(1, { cycle: 1 }), ball(2, { cycle: 1 })]);
+    first.serverSend({ type: 'ball', ball: ball(5, { cycle: 1 }) }); // 3 and 4 missing
+    expect(seqs(result)).toEqual([1, 2]);
+    expect(first.closedByClient).toBe(true);
+    expect(result.current.status).toBe('reconnecting');
+
+    act(() => vi.advanceTimersByTime(750));
+    const second = MockWebSocket.last;
+    expect(second).not.toBe(first);
+    expect(second.params.since).toBe('2');
+    goLive(
+      second,
+      [3, 4, 5].map((n) => ball(n, { cycle: 1 })),
+    );
+    expect(seqs(result)).toEqual([1, 2, 3, 4, 5]);
+
+    // If the server really has no such balls, the gap is accepted after one retry.
+    second.serverSend({ type: 'ball', ball: ball(9, { cycle: 1 }) });
+    expect(MockWebSocket.instances).toHaveLength(2); // waiting to reconnect
+    act(() => vi.advanceTimersByTime(750));
+    const third = MockWebSocket.last;
+    expect(third.params.since).toBe('5');
+    goLive(third, [ball(9, { cycle: 1 })]);
+    expect(seqs(result)).toEqual([1, 2, 3, 4, 5, 9]);
+    expect(MockWebSocket.instances).toHaveLength(3);
+  });
+
+  it('accepts a gap at the start of a new cycle (older cycles deleted by retention)', () => {
+    const { result } = renderHook(() => useMatchSocket('demo', opts({ initialSince: 2 })));
+    const ws = MockWebSocket.last;
+    goLive(ws, [ball(40, { cycle: 3 }), ball(41, { cycle: 3 })]); // 3..39 no longer exist
+    ws.serverSend({ type: 'ball', ball: ball(60, { cycle: 4 }) });
+    expect(seqs(result)).toEqual([40, 41, 60]);
+    expect(MockWebSocket.instances).toHaveLength(1);
+  });
+
   it('sends the token when given', () => {
     renderHook(() => useMatchSocket('demo', opts({ token: 'jwt' })));
     expect(MockWebSocket.last.params.token).toBe('jwt');
