@@ -124,8 +124,9 @@ describe('MatchPage tabs', () => {
     expect(sentBody(fetch, '/predictions')).toEqual({ innings: 1, over: 1, bucket: '6-10' });
     expect(await screen.findByText('Locked in: 6-10 runs for over 2.')).toBeInTheDocument();
 
-    // Over 2 starts: the card moves on to over 3 and my pick shows as in progress.
-    ws.serverSend({ type: 'ball', ball: delivery(7, { over: 1, ball: 1 }) });
+    // Over 2 starts: the card moves on to over 3 and my pick shows as in progress. (seq 2: seqs
+    // have no holes within a cycle, and the client would reconnect to refill one.)
+    ws.serverSend({ type: 'ball', ball: delivery(2, { over: 1, ball: 1 }) });
     expect(screen.getByRole('heading', { name: 'Predictions closed' })).toBeInTheDocument(); // maxOvers 2
     expect(screen.getByText(/Over 2 in progress: you picked 6-10/)).toBeInTheDocument();
 

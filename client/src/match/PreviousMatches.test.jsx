@@ -36,7 +36,9 @@ describe('PreviousMatches', () => {
     expect(items[0]).toHaveTextContent(
       'Top scorer Arin Vale 64 (41) · best bowling Dev Marlow 3/28',
     );
-    expect(items[0]).toHaveTextContent(/Match 3 · ended .*32.* · predictions winner Fan \(40 pts\)/);
+    expect(items[0]).toHaveTextContent(
+      /Match 3 · ended .*32.* · predictions winner Fan \(40 pts\)/,
+    );
     expect(items[1]).toHaveTextContent('Match tied');
   });
 
