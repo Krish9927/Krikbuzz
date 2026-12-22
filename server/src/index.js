@@ -97,7 +97,7 @@ const server = createApp({ corsOrigins: config.corsOrigins }).listen(config.port
   console.log(`Krikbuzz server listening on http://localhost:${config.port}`);
   console.log(
     allowOrigin.configured
-      ? `CORS and WebSocket origins: ${config.corsOrigins}`
+      ? `CORS and WebSocket origins (${config.production ? 'production' : 'development'}): ${config.corsOrigins}`
       : 'CORS_ORIGINS not set: browsers must use the same origin as the API',
   );
 });

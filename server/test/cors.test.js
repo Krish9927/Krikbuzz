@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { originMatcher } from '../src/middleware/cors.js';
+import { corsOrigins } from '../src/config.js';
 
 const ORIGINS = 'https://krikbuzz.vercel.app, https://krikbuzz-*.vercel.app/';
 
@@ -66,5 +67,28 @@ describe('CORS (contract)', () => {
       .set('Origin', 'https://evil.example')
       .set('Access-Control-Request-Method', 'GET');
     expect(res.headers['access-control-allow-origin']).toBeUndefined();
+  });
+});
+
+describe('corsOrigins (config)', () => {
+  it('uses only CORS_ORIGINS in production', () => {
+    expect(corsOrigins({ NODE_ENV: 'production', CORS_ORIGINS: '' })).toBe('');
+    expect(corsOrigins({ NODE_ENV: 'production', CORS_ORIGINS: ' https://a.app ' })).toBe(
+      'https://a.app',
+    );
+    expect(originMatcher(corsOrigins({ NODE_ENV: 'production' }))('http://localhost:5173')).toBe(
+      false,
+    );
+  });
+
+  it('also allows localhost on any port outside production', () => {
+    for (const NODE_ENV of ['development', 'development ', undefined]) {
+      const allowed = originMatcher(corsOrigins({ NODE_ENV, CORS_ORIGINS: 'https://a.app' }));
+      expect(allowed('http://localhost:5173')).toBe(true);
+      expect(allowed('http://127.0.0.1:4173')).toBe(true);
+      expect(allowed('https://a.app')).toBe(true);
+      expect(allowed('http://localhost.evil.com:80')).toBe(false);
+      expect(allowed('https://evil.example')).toBe(false);
+    }
   });
 });

@@ -24,6 +24,22 @@ export function retentionConfig(env = process.env) {
   };
 }
 
+export const isProduction = (env = process.env) => (env.NODE_ENV ?? '').trim() === 'production';
+
+/** Local browser origins on any port, allowed by default outside production. */
+export const DEV_CORS_ORIGINS = 'http://localhost:*,http://127.0.0.1:*';
+
+/**
+ * Browser origins allowed to call the API and open /ws. In production only CORS_ORIGINS counts
+ * (empty = same origin only). Elsewhere localhost on any port is allowed as well, so a built
+ * client (`vite preview`) or another local app works without setting anything.
+ */
+export function corsOrigins(env = process.env) {
+  const list = (env.CORS_ORIGINS ?? '').trim();
+  if (isProduction(env)) return list;
+  return [DEV_CORS_ORIGINS, list].filter(Boolean).join(',');
+}
+
 export function getConfig() {
   const config = {
     port: Number(process.env.PORT) || 4000,
@@ -43,7 +59,8 @@ export function getConfig() {
     askTimeoutMs: Number(process.env.ASK_TIMEOUT_MS) || 5000,
     summaryTimeoutMs: Number(process.env.SUMMARY_TIMEOUT_MS) || 8000,
     llmModerationTimeoutMs: Number(process.env.LLM_MODERATION_TIMEOUT_MS) || 1500,
-    corsOrigins: process.env.CORS_ORIGINS || '',
+    production: isProduction(),
+    corsOrigins: corsOrigins(),
     keepAliveUrl: process.env.KEEPALIVE_URL || undefined,
     keepAliveIntervalMs: Number(process.env.KEEPALIVE_INTERVAL_MS) || 10 * 60_000,
     // Redis: shared hub, rate limits, leaderboard and simulator leader lock. Unset = one instance.
