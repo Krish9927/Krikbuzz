@@ -314,7 +314,7 @@ describe('leaderboard', () => {
     await scored(ann, Array(10).fill(3)); // 30 points from 10 adjacent hits
     await scored(bob, [10, 10, 10]); // 30 points from 3 exact hits
 
-    const rows = await leaderboard(M);
+    const rows = await leaderboard(M, 1);
     expect(rows.map((r) => [r.rank, r.name, r.points, r.exact])).toEqual([
       [1, 'Bob', 30, 3],
       [2, 'Ann', 30, 0],
@@ -335,10 +335,18 @@ describe('leaderboard', () => {
     });
     await predict(fan.token, { innings: 1, over: 1, bucket: '0-5' }); // unscored
 
-    const rows = await leaderboard(M);
+    const rows = await leaderboard(M, 1);
     expect(rows).toHaveLength(1);
     expect(rows[0].name).toBe(`Fan ${anon._id.toString().slice(-4)}`);
     expect(JSON.stringify(rows)).not.toContain('secret');
+  });
+
+  it('counts the current cycle only, so the board starts fresh when the match restarts', async () => {
+    const ann = await makeUser('Ann');
+    await scored(ann, [10, 10]);
+    await startNewCycle(M);
+    await request(app).get(`/api/matches/${M}/leaderboard`).expect(200, { leaderboard: [] });
+    expect(await leaderboard(M, 1)).toEqual([expect.objectContaining({ name: 'Ann', points: 20 })]);
   });
 
   it('is empty for a match with no scored predictions, and 404 for an unknown match', async () => {

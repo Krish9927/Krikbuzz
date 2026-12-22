@@ -3,7 +3,7 @@ import request from 'supertest';
 import { startDb, clearDb, stopDb } from './helpers/db.js';
 import { startWsServer, connect, isLive } from './helpers/ws.js';
 import { createApp } from '../src/app.js';
-import { ensureMatch } from '../src/lib/matches.js';
+import { ensureMatch, startNewCycle } from '../src/lib/matches.js';
 import { chatLimiter } from '../src/lib/chat.js';
 import { setLlm, createFakeLlm } from '../src/ai/llm.js';
 import { Chat } from '../src/models/Chat.js';
@@ -71,6 +71,17 @@ describe('POST /api/matches/:id/chat', () => {
     expect(await Chat.countDocuments()).toBe(1);
     expect(events).toHaveLength(1);
     expect(events[0].message).toEqual(res.body.message);
+  });
+
+  it("stores the match's current cycle, so retention can delete old cycles' chat", async () => {
+    await send(fan.token, 'first match');
+    await startNewCycle(M);
+    await send(fan.token, 'second match');
+    const stored = await Chat.find().sort({ createdAt: 1 }).lean();
+    expect(stored.map((c) => [c.text, c.cycle])).toEqual([
+      ['first match', 1],
+      ['second match', 2],
+    ]);
   });
 
   it('401 without a token, 404 for an unknown match', async () => {

@@ -1,6 +1,7 @@
 import { Match } from '../models/Match.js';
 import { createInnings, oversString } from './scoring.js';
 import { getHub } from '../realtime/hub.js';
+import { rebuildLeaderboard } from './predictions.js';
 
 /** The demo match the simulator plays. GET /api/matches always includes it. */
 export const DEMO_MATCH = {
@@ -86,6 +87,10 @@ export async function startNewCycle(matchId) {
       $inc: { cycle: 1 },
     },
     { returnDocument: 'after' },
+  );
+  // The board is per cycle: mark the new cycle's (empty) Redis set as built so scores count.
+  await rebuildLeaderboard(matchId, updated.cycle).catch((err) =>
+    console.error(`[leaderboard] new cycle rebuild failed: ${err.message}`),
   );
   getHub().publish(matchId, JSON.stringify({ type: 'cycle', match: matchSummary(updated) }));
   return updated;

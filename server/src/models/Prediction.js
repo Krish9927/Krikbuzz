@@ -14,14 +14,16 @@ const predictionSchema = new mongoose.Schema(
     actualBucket: { type: String, default: null },
     points: { type: Number, default: null },
     scoredAt: { type: Date, default: null },
+    // Set when the cycle is archived; a TTL index on it (managed by db.js) is the backstop.
+    finishedAt: { type: Date, default: undefined },
   },
   { timestamps: true },
 );
 
 // One prediction per user per over. Also serves the "predictions of this over" lookup.
 predictionSchema.index({ matchId: 1, cycle: 1, innings: 1, over: 1, userId: 1 }, { unique: true });
-// Leaderboard aggregation.
-predictionSchema.index({ matchId: 1, scoredAt: 1 });
+// Leaderboard aggregation (one cycle's scored predictions).
+predictionSchema.index({ matchId: 1, cycle: 1, scoredAt: 1 });
 
 export const Prediction =
   mongoose.models.Prediction || mongoose.model('Prediction', predictionSchema);

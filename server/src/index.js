@@ -18,6 +18,10 @@ import { chatLimiter } from './lib/chat.js';
 import { askLimiter } from './routes/matches.js';
 import { setSummaryTimeout } from './lib/summaries.js';
 import { createCommentaryQueue, setCommentaryQueue } from './ai/commentary.js';
+import { LOCK_NAME, LOCK_TTL_MS, setCleanupLockFactory } from './jobs/cleanup.js';
+import { createRedisLock } from './jobs/lock.js';
+import { startCleanupSchedule } from './jobs/scheduler.js';
+import { setArchivedListener } from './lib/archive.js';
 
 // Load the repo-root .env when present (Node 20.12+ built-in, no dotenv needed).
 try {
@@ -56,6 +60,9 @@ if (config.redisUrl) {
   chatLimiter.useRedis(redis);
   askLimiter.useRedis(redis);
   setLeaderboardStore(createRedisLeaderboard(redis));
+  setCleanupLockFactory((owner) =>
+    createRedisLock({ ...redis, name: LOCK_NAME, owner, ttlMs: LOCK_TTL_MS }),
+  );
   console.log(
     `Redis: hub, rate limits, leaderboard and leader lock shared (instance ${config.instanceId})`,
   );
@@ -72,6 +79,18 @@ const sim = await bootDemo({
   leader: { ttlMs: config.leaderTtlMs, renewMs: config.leaderRenewMs },
 });
 console.log(`Demo simulator: ${JSON.stringify(sim.status())}`);
+
+// Data retention: a cron sweep, plus a one-off sweep after each match's grace period.
+const { retention } = config;
+const cleanup = startCleanupSchedule({
+  expression: retention.cleanupCron,
+  graceMinutes: retention.graceMinutes,
+});
+setArchivedListener(() => cleanup.afterMatchEnd());
+console.log(
+  `Retention: keep ${retention.keepCycles} finished cycle(s), delete after ${retention.graceMinutes} min, ` +
+    `sweep "${retention.cleanupCron}", chat TTL ${retention.chatTtlHours} h, archived TTL ${retention.archivedTtlHours} h`,
+);
 
 const allowOrigin = originMatcher(config.corsOrigins);
 const server = createApp({ corsOrigins: config.corsOrigins }).listen(config.port, () => {
@@ -92,6 +111,7 @@ const stopKeepAlive = startKeepAlive({
 
 async function shutdown() {
   stopKeepAlive();
+  await cleanup.stop();
   server.close();
   await ws.close();
   await disposeAllSimulators(); // releases the leader lock, so another instance takes over at once

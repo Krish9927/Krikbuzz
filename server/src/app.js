@@ -2,6 +2,7 @@ import express from 'express';
 import { authRouter } from './routes/auth.js';
 import { meRouter } from './routes/me.js';
 import { matchesRouter } from './routes/matches.js';
+import { adminRouter } from './routes/admin.js';
 import { sendError } from './lib/errors.js';
 import { cors, originMatcher } from './middleware/cors.js';
 
@@ -18,6 +19,7 @@ export function createApp({ extend, corsOrigins = process.env.CORS_ORIGINS } = {
   app.use('/api/auth', authRouter);
   app.use('/api/me', meRouter);
   app.use('/api/matches', matchesRouter);
+  app.use('/api/admin', adminRouter);
 
   // Lets tests mount extra routes before the 404 and error handlers.
   extend?.(app);

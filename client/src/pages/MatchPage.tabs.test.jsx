@@ -124,8 +124,9 @@ describe('MatchPage tabs', () => {
     expect(sentBody(fetch, '/predictions')).toEqual({ innings: 1, over: 1, bucket: '6-10' });
     expect(await screen.findByText('Locked in: 6-10 runs for over 2.')).toBeInTheDocument();
 
-    // Over 2 starts: the card moves on to over 3 and my pick shows as in progress.
-    ws.serverSend({ type: 'ball', ball: delivery(7, { over: 1, ball: 1 }) });
+    // Over 2 starts: the card moves on to over 3 and my pick shows as in progress. (seq 2: seqs
+    // have no holes within a cycle, and the client would reconnect to refill one.)
+    ws.serverSend({ type: 'ball', ball: delivery(2, { over: 1, ball: 1 }) });
     expect(screen.getByRole('heading', { name: 'Predictions closed' })).toBeInTheDocument(); // maxOvers 2
     expect(screen.getByText(/Over 2 in progress: you picked 6-10/)).toBeInTheDocument();
 
@@ -193,6 +194,52 @@ describe('Innings summaries', () => {
 
     ws.serverSend({ type: 'cycle', match: summaryMatch() });
     expect(screen.queryByRole('region', { name: /summary/ })).toBeNull();
+  });
+});
+
+describe('Previous matches and a new cycle', () => {
+  const archive = (cycle, result) => ({
+    matchId: 'demo',
+    cycle,
+    title: 'Harbour Hawks vs Desert Falcons',
+    teams: ['Harbour Hawks', 'Desert Falcons'],
+    status: 'completed',
+    result,
+    endedAt: '2026-12-22T10:00:00.000Z',
+    innings: [{ innings: 1, battingTeam: 'Harbour Hawks', runs: 150, wickets: 4, overs: '20.0' }],
+    topScorer: null,
+    topWicketTaker: null,
+    summaries: [],
+    leaderboard: [],
+    counts: { balls: 240, predictions: 0, chats: 0, summaries: 2 },
+    purgedAt: null,
+  });
+
+  it('loads previous matches on live and adds a newly archived one', async () => {
+    const { ws } = await openMatch({
+      routes: {
+        'GET /api/matches/demo/archives': () => [200, { archives: [archive(1, 'Hawks won')] }],
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Previous matches' });
+    expect(within(section).getAllByRole('listitem')).toHaveLength(1);
+
+    ws.serverSend({ type: 'archive', archive: archive(2, 'Falcons won') });
+    const items = within(section).getAllByRole('listitem');
+    expect(items.map((li) => li.querySelector('.previous-result').textContent)).toEqual([
+      'Falcons won',
+      'Hawks won',
+    ]);
+  });
+
+  it('starts the leaderboard from zero when the match restarts', async () => {
+    const { ws } = await openMatch({
+      routes: { 'GET /api/matches/demo/leaderboard': () => [200, { leaderboard: board }] },
+    });
+    await openTab('Board');
+    expect(await within(panel('Board')).findByText('Other')).toBeInTheDocument();
+    ws.serverSend({ type: 'cycle', match: summaryMatch() });
+    expect(await within(panel('Board')).findByText('No scores yet')).toBeInTheDocument();
   });
 });
 

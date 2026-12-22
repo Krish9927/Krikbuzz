@@ -13,6 +13,7 @@ import { ChatPanel } from '../match/ChatPanel.jsx';
 import { AskPanel } from '../match/AskPanel.jsx';
 import { SimulatorControls } from '../match/SimulatorControls.jsx';
 import { InningsSummaries } from '../match/InningsSummaryCard.jsx';
+import { PreviousMatches } from '../match/PreviousMatches.jsx';
 import { nextOverToPredict, overInProgress } from '../match/score.js';
 import { loadScorecard, saveScorecard } from '../offline/scorecardCache.js';
 import { useOnlineStatus } from '../offline/useOnlineStatus.js';
@@ -162,7 +163,12 @@ export function MatchPage() {
             </>
           }
           aside={<Tabs label="Match" tabs={tabs} selected={tab} onSelect={setTab} />}
-          below={<InningsSummaries summaries={activity.summaries} />}
+          below={
+            <>
+              <InningsSummaries summaries={activity.summaries} />
+              <PreviousMatches archives={activity.archives} />
+            </>
+          }
         />
       )}
     </main>

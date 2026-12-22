@@ -837,3 +837,31 @@ h2 {
     animation: none;
   }
 }
+
+/* ---- Previous matches (archives) ------------------------------------------------ */
+.previous h2 {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
+}
+.previous-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.previous-item {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--surface-2);
+}
+.previous-item:first-child {
+  border-top: 0;
+}
+.previous-item p {
+  margin: 0.15rem 0;
+  overflow-wrap: anywhere;
+}
+.previous-result {
+  font-weight: 700;
+}
+.previous-meta {
+  font-size: 0.85rem;
+}

@@ -7,6 +7,7 @@ import { finishesOver, scoreOver } from './predictions.js';
 import { getCommentaryQueue } from '../ai/commentary.js';
 import { initialLineup, nextLineup, bowlerFor } from './players.js';
 import { scheduleInningsSummary } from './summaries.js';
+import { scheduleArchive } from './archive.js';
 
 const MAX_RETRIES = 25;
 
@@ -95,7 +96,20 @@ export async function ingestBall(matchId, outcome) {
     }
     // The innings just ended: write its highlights in the background (never delays the feed).
     if (state.complete) {
-      scheduleInningsSummary({ matchId, cycle: match.cycle, innings: inningsIndex + 1 });
+      const summary = scheduleInningsSummary({
+        matchId,
+        cycle: match.cycle,
+        innings: inningsIndex + 1,
+      });
+      // The match ended: archive the cycle once its last summary is stored (data retention).
+      if (updated.status === 'completed') {
+        scheduleArchive({
+          matchId,
+          cycle: match.cycle,
+          after: summary,
+          hints: { status: 'completed', result: updated.result, endedAt: updated.completedAt },
+        });
+      }
     }
     return { ball: stored, match: updated };
   }

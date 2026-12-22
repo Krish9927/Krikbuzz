@@ -1,5 +1,6 @@
 import { Chat } from '../models/Chat.js';
 import { User } from '../models/User.js';
+import { Match } from '../models/Match.js';
 import { createRateLimiter } from './rateLimit.js';
 import { moderate } from './moderation.js';
 import { displayName } from './users.js';
@@ -52,11 +53,15 @@ export async function postChat({ matchId, userId, text, llmTimeoutMs }) {
     });
   }
 
-  const user = await User.findById(userId).select('name').lean();
+  const [user, match] = await Promise.all([
+    User.findById(userId).select('name').lean(),
+    Match.findById(matchId).select('cycle').lean(),
+  ]);
   if (!user) throw new ChatError(401, 'UNAUTHORIZED', 'User no longer exists');
 
   const doc = await Chat.create({
     matchId,
+    cycle: match?.cycle ?? null,
     userId,
     name: displayName(user),
     text,

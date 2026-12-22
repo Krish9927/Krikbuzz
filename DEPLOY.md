@@ -196,6 +196,9 @@ Free-plan limits: a cold start takes about 30–60 s, which layers 1–3 prevent
 | `GROQ_API_KEY`, `GROQ_MODEL`                                    | no       | none                | LLM, first choice                          |
 | `GEMINI_API_KEY`, `GEMINI_MODEL`                                | no       | none                | LLM, fallback                              |
 | `LLM_TIMEOUT_MS`, `ASK_TIMEOUT_MS`, `LLM_MODERATION_TIMEOUT_MS`, `SUMMARY_TIMEOUT_MS` | no | 2000 / 5000 / 1500 / 8000 | LLM timeouts |
+| `RETENTION_KEEP_CYCLES`, `RETENTION_GRACE_MINUTES`              | no       | `1` / `30`          | data retention: cycles kept, grace minutes |
+| `CLEANUP_CRON`                                                  | no       | `*/10 * * * *`      | cleanup sweep schedule, `off` to disable   |
+| `CHAT_TTL_HOURS`, `RETENTION_TTL_HOURS`                         | no       | `48` / `24`         | TTL backstops for chat, balls, predictions |
 | `KEEPALIVE_URL`                                                 | no       | off                 | self-ping URL (free plan)                  |
 | `KEEPALIVE_INTERVAL_MS`                                         | no       | `600000`            | self-ping interval                         |
 

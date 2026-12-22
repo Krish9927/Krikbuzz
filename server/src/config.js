@@ -1,6 +1,29 @@
 import { hostname } from 'node:os';
 
 // Reads settings from the environment. Called lazily so tests can set env vars first.
+/** A whole number from the environment; 0 is allowed, anything invalid means the fallback. */
+function wholeNumber(raw, fallback) {
+  const n = Number(raw);
+  return raw !== undefined && raw !== '' && Number.isInteger(n) && n >= 0 ? n : fallback;
+}
+
+/**
+ * Data retention settings. Separate from getConfig so db.js (and tests) can read them without
+ * the secrets getConfig insists on.
+ */
+export function retentionConfig(env = process.env) {
+  return {
+    // Cycles kept besides the live one: cycle c is deleted when c < current - keepCycles.
+    keepCycles: wholeNumber(env.RETENTION_KEEP_CYCLES, 1),
+    graceMinutes: wholeNumber(env.RETENTION_GRACE_MINUTES, 30),
+    // node-cron expression for the safety-net sweep; "off" disables it.
+    cleanupCron: env.CLEANUP_CRON || '*/10 * * * *',
+    chatTtlHours: wholeNumber(env.CHAT_TTL_HOURS, 48) || 48,
+    // TTL backstop for balls and predictions, counted from when their cycle was archived.
+    archivedTtlHours: wholeNumber(env.RETENTION_TTL_HOURS, 24) || 24,
+  };
+}
+
 export function getConfig() {
   const config = {
     port: Number(process.env.PORT) || 4000,
@@ -30,6 +53,7 @@ export function getConfig() {
     leaderTtlMs: Number(process.env.LEADER_TTL_MS) || 10_000,
     leaderRenewMs: Number(process.env.LEADER_RENEW_MS) || 3_000,
     bcryptRounds: process.env.NODE_ENV === 'test' ? 4 : 10,
+    retention: retentionConfig(),
   };
   if (!config.jwtSecret) throw new Error('JWT_SECRET is not set');
   return config;
