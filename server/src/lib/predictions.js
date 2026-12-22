@@ -4,6 +4,7 @@ import { bucketFor, scorePrediction, POINTS_EXACT } from './scoring.js';
 import { getHub } from '../realtime/hub.js';
 import { displayName } from './users.js';
 import { User } from '../models/User.js';
+import { Match } from '../models/Match.js';
 
 // Optional Redis copy of the totals (see redis/leaderboard.js). null = MongoDB only.
 let store = null;
@@ -90,7 +91,7 @@ export async function scoreOver({ matchId, cycle, innings, over }) {
     if (modifiedCount && store) {
       const points = scorePrediction(p.bucket, actualBucket);
       await store
-        .add(matchId, p.userId.toString(), points, points === POINTS_EXACT)
+        .add(matchId, cycle, p.userId.toString(), points, points === POINTS_EXACT)
         .catch((err) => console.error(`[leaderboard] Redis add failed: ${err.message}`));
     }
   }
@@ -101,7 +102,7 @@ export async function scoreOver({ matchId, cycle, innings, over }) {
       JSON.stringify({
         type: 'leaderboard',
         over: { cycle, innings, over, overRuns, actualBucket },
-        leaderboard: await leaderboard(matchId),
+        leaderboard: await leaderboard(matchId, cycle),
         serverTs: Date.now(),
       }),
     );
@@ -112,27 +113,28 @@ export async function scoreOver({ matchId, cycle, innings, over }) {
 export const LEADERBOARD_LIMIT = 100;
 
 /**
- * Totals per user over all cycles of the match. Sorted by points, then exact hits, then name.
- * Equal points and exact hits share a rank (1, 2, 2, 4). Served from Redis when the store has
- * the match, otherwise aggregated from MongoDB.
+ * Totals per user for one cycle of the match (the board starts fresh when the match restarts;
+ * finished cycles keep their top 20 in their archive). Sorted by points, then exact hits, then
+ * name. Equal points and exact hits share a rank (1, 2, 2, 4). Served from Redis when the store
+ * has the cycle, otherwise aggregated from MongoDB.
  */
-export async function leaderboard(matchId) {
+export async function leaderboard(matchId, cycle, limit = LEADERBOARD_LIMIT) {
   let rows = null;
   if (store) {
-    rows = await store.top(matchId, LEADERBOARD_LIMIT).catch((err) => {
+    rows = await store.top(matchId, cycle, limit).catch((err) => {
       console.error(`[leaderboard] Redis read failed, using MongoDB: ${err.message}`);
       return null;
     });
     if (rows) rows = await withNames(rows);
   }
-  rows ??= await leaderboardTotals(matchId, LEADERBOARD_LIMIT);
+  rows ??= await leaderboardTotals(matchId, cycle, limit);
   return ranked(rows);
 }
 
-/** Every user's totals from MongoDB, best first ({ userId, name, points, exact, predictions }). */
-export async function leaderboardTotals(matchId, limit = 0) {
+/** Every user's totals for one cycle from MongoDB, best first ({ userId, name, points, exact, predictions }). */
+export async function leaderboardTotals(matchId, cycle, limit = 0) {
   const pipeline = [
-    { $match: { matchId, scoredAt: { $ne: null } } },
+    { $match: { matchId, cycle, scoredAt: { $ne: null } } },
     {
       $group: {
         _id: '$userId',
@@ -156,10 +158,15 @@ export async function leaderboardTotals(matchId, limit = 0) {
   }));
 }
 
-/** Rebuilds the Redis copy of a match's totals from MongoDB (the simulator leader calls it). */
-export async function rebuildLeaderboard(matchId) {
+/**
+ * Rebuilds the Redis copy of one cycle's totals from MongoDB (the simulator leader calls it when
+ * it takes over, and when a new cycle starts). Without a cycle, the match's current one.
+ */
+export async function rebuildLeaderboard(matchId, cycle) {
   if (!store) return;
-  await store.rebuild(matchId, await leaderboardTotals(matchId));
+  const c = cycle ?? (await Match.findById(matchId).select('cycle').lean())?.cycle;
+  if (c === undefined) return;
+  await store.rebuild(matchId, c, await leaderboardTotals(matchId, c));
 }
 
 async function withNames(rows) {

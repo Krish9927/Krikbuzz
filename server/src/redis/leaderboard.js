@@ -1,15 +1,16 @@
 import { evalScript } from './connection.js';
 
 /**
- * Leaderboard totals in Redis, per match:
- *   <prefix>lb:<matchId>        sorted set, member userId, score points * 1e6 + exact
- *                               (so points rank first, exact hits break ties)
- *   <prefix>lb:<matchId>:n      hash userId -> number of scored predictions
- *   <prefix>lb:<matchId>:built  present once the set was rebuilt from MongoDB
+ * Leaderboard totals in Redis, per match cycle:
+ *   <prefix>lb:<matchId>:<cycle>        sorted set, member userId, score points * 1e6 + exact
+ *                                       (so points rank first, exact hits break ties)
+ *   <prefix>lb:<matchId>:<cycle>:n      hash userId -> number of scored predictions
+ *   <prefix>lb:<matchId>:<cycle>:built  present once the set was rebuilt from MongoDB
  *
  * MongoDB stays the source of truth. The simulator leader rebuilds the set from it when it takes
- * over a match and is the only writer afterwards (it is the only instance that scores overs), so
- * increments never race a rebuild. Until a match is built, reads fall back to MongoDB.
+ * over a match or starts a new cycle, and is the only writer afterwards (it is the only instance
+ * that scores overs), so increments never race a rebuild. Until a cycle is built, reads fall back
+ * to MongoDB. The retention cleanup deletes the keys of the cycles it removes.
  */
 const SCALE = 1_000_000;
 
@@ -30,22 +31,22 @@ return 1
 `;
 
 export function createRedisLeaderboard({ client, prefix = '' }) {
-  const keys = (matchId) => {
-    const base = `${prefix}lb:${matchId}`;
+  const keys = (matchId, cycle) => {
+    const base = `${prefix}lb:${matchId}:${cycle}`;
     return { set: base, counts: `${base}:n`, built: `${base}:built` };
   };
 
   return {
     /** Adds one scored prediction. Returns false (and changes nothing) if not built yet. */
-    async add(matchId, userId, points, exact) {
-      const k = keys(matchId);
+    async add(matchId, cycle, userId, points, exact) {
+      const k = keys(matchId, cycle);
       const score = points * SCALE + (exact ? 1 : 0);
       return (await evalScript(client, ADD, [k.set, k.counts, k.built], [userId, score])) === 1;
     },
 
     /** Replaces the match's totals with `rows` ({ userId, points, exact, predictions }). */
-    async rebuild(matchId, rows) {
-      const k = keys(matchId);
+    async rebuild(matchId, cycle, rows) {
+      const k = keys(matchId, cycle);
       const tx = client.multi().del([k.set, k.counts]);
       for (const r of rows) {
         tx.zAdd(k.set, { score: r.points * SCALE + r.exact, value: r.userId });
@@ -56,8 +57,8 @@ export function createRedisLeaderboard({ client, prefix = '' }) {
     },
 
     /** Top `limit` as { userId, points, exact, predictions }, or null when not built. */
-    async top(matchId, limit) {
-      const k = keys(matchId);
+    async top(matchId, cycle, limit) {
+      const k = keys(matchId, cycle);
       if (!(await client.exists(k.built))) return null;
       const flat = await client.sendCommand([
         'ZRANGE',
@@ -83,9 +84,16 @@ export function createRedisLeaderboard({ client, prefix = '' }) {
       return rows.map((r, i) => ({ ...r, predictions: Number(counts[i] ?? 0) }));
     },
 
-    async clear(matchId) {
-      const k = keys(matchId);
-      await client.del([k.set, k.counts, k.built]);
+    /** Deletes one cycle's keys. Returns how many keys existed. */
+    async clear(matchId, cycle) {
+      const k = keys(matchId, cycle);
+      return client.del([k.set, k.counts, k.built]);
+    },
+
+    /** Deletes the all-cycles keys used before the board was per cycle (lb:<matchId>...). */
+    async clearLegacy(matchId) {
+      const base = `${prefix}lb:${matchId}`;
+      return client.del([base, `${base}:n`, `${base}:built`]);
     },
   };
 }
