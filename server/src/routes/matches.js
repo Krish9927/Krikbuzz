@@ -21,6 +21,8 @@ import { createRateLimiter } from '../lib/rateLimit.js';
 import { listSummaries } from '../lib/summaries.js';
 import { listArchives } from '../lib/archive.js';
 import { getSquadView } from '../lib/squad.js';
+import { MARKETS } from '../lib/markets.js';
+import { latestAwards } from '../lib/awards.js';
 
 const simulateSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start') }),
@@ -32,11 +34,24 @@ const simulateSchema = z.discriminatedUnion('action', [
   }),
 ]);
 
-const predictionSchema = z.object({
-  innings: z.union([z.literal(1), z.literal(2)]),
-  over: z.number().int().min(0),
-  bucket: z.enum(BUCKETS),
-});
+const predictionSchema = z
+  .object({
+    innings: z.union([z.literal(1), z.literal(2)]),
+    over: z.number().int().min(0),
+    bucket: z.enum(BUCKETS).optional(),
+    picks: z
+      .object(
+        Object.fromEntries(
+          Object.entries(MARKETS).map(([k, m]) => [k, z.enum(m.options).optional()]),
+        ),
+      )
+      .strict()
+      .optional(),
+  })
+  .refine((b) => b.bucket || Object.values(b.picks ?? {}).some(Boolean), {
+    message: 'Pick at least one prediction',
+    path: ['picks'],
+  });
 
 // Counted in code points, so an emoji is one character.
 const chatSchema = z.object({
@@ -149,6 +164,14 @@ matchesRouter.get('/:id/summaries', async (req, res) => {
   const match = await Match.findById(req.params.id).select('cycle').lean();
   if (!match) return sendError(res, 404, 'NOT_FOUND', 'Match not found');
   res.json({ summaries: await listSummaries(req.params.id, match.cycle) });
+});
+
+/** Top three predictors of the most recent finished match, with their badges and comments. */
+matchesRouter.get('/:id/awards', async (req, res) => {
+  if (!(await Match.exists({ _id: req.params.id }))) {
+    return sendError(res, 404, 'NOT_FOUND', 'Match not found');
+  }
+  res.json((await latestAwards(req.params.id)) ?? { cycle: null, awards: [] });
 });
 
 /** Squads with star ratings and live figures, the conditions and the next ball's matchup. */

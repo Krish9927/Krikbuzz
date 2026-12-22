@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Badge } from '../components/Badge.jsx';
 import { ErrorState, SkeletonList } from '../components/States.jsx';
 import { useCountdown } from '../hooks/useCountdown.js';
 import { charCount } from './score.js';
@@ -72,7 +73,15 @@ export function ChatPanel({ messages, loadError, onRetry, onSend, user }) {
         <ol className="chat-list" role="log" aria-label="Chat messages" ref={listRef} tabIndex={0}>
           {messages.map((m) => (
             <li key={m.id} className={m.userId === user?.id ? 'chat-msg chat-mine' : 'chat-msg'}>
-              <span className="chat-name">{m.name}</span>
+              <span className="chat-name">
+                {m.name}
+                {m.badge && (
+                  <>
+                    {' '}
+                    <Badge badge={m.badge} />
+                  </>
+                )}
+              </span>
               <time className="chat-time muted" dateTime={m.createdAt}>
                 {time(m.createdAt)}
               </time>

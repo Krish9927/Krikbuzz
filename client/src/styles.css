@@ -1205,3 +1205,157 @@ h2 {
   gap: 1rem;
   margin-top: 0.75rem;
 }
+
+/* ---- Prediction markets, badges and awards -------------------------------------------- */
+.markets-title {
+  margin: 1rem 0 0.15rem;
+  font-size: 0.95rem;
+}
+.markets-help {
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+}
+.markets {
+  display: grid;
+  gap: 0.6rem;
+}
+.market-question {
+  margin: 0 0 0.3rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.market-options {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 0.4rem;
+}
+.market-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.3rem 0.25rem;
+  border: 1px solid var(--surface-2);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.market-option:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.market-option[aria-pressed='true'] {
+  opacity: 1;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-2));
+}
+.market-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.market-option-label {
+  font-weight: 700;
+}
+.market-option-points {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.market-note {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+}
+.badge-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.badge-master {
+  color: #ffc94d;
+}
+.badge-pro {
+  color: #d5dde4;
+}
+.badge-specialist {
+  color: #7fd3ff;
+}
+.awards h2 {
+  font-size: 0.9rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin: 0 0 0.5rem;
+}
+.award-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.award {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+.award-medal {
+  font-size: 1.6rem;
+  line-height: 1.2;
+}
+.award-body {
+  flex: 1;
+  min-width: 0;
+}
+.award-head {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+}
+.award-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+.award-master .award-title {
+  color: #ffc94d;
+}
+.award-points {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.award-comment {
+  margin: 0.15rem 0 0;
+  font-size: 0.9rem;
+}
+.award-holds {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+}
+
+/* ---- Commentary grouped by over --------------------------------------------------------- */
+.feed-over + .feed-over {
+  margin-top: 0.75rem;
+}
+.feed-over-title {
+  margin: 0 0 0.35rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.feed-over-balls {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}

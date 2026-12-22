@@ -65,6 +65,7 @@ describe('POST /api/matches/:id/chat', () => {
       matchId: M,
       userId: fan.user._id.toString(),
       name: 'Fan',
+      badge: null,
       text: 'What a shot!',
       createdAt: expect.any(String),
     });

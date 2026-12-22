@@ -8,6 +8,7 @@ import { getCommentaryQueue } from '../ai/commentary.js';
 import { initialLineup, nextLineup } from './players.js';
 import { nextStats, upcomingBowler } from '../sim/model.js';
 import { ballEvents } from './events.js';
+import { awardCycle } from './awards.js';
 import { scheduleInningsSummary } from './summaries.js';
 import { scheduleArchive } from './archive.js';
 
@@ -115,6 +116,10 @@ export async function ingestBall(matchId, outcome) {
       });
       // The match ended: archive the cycle once its last summary is stored (data retention).
       if (updated.status === 'completed') {
+        // Every over is scored by now (scoreOver ran above): crown the top three predictors.
+        awardCycle(matchId, match.cycle).catch((err) =>
+          console.error(`[awards] ${matchId} cycle ${match.cycle}: ${err.message}`),
+        );
         scheduleArchive({
           matchId,
           cycle: match.cycle,

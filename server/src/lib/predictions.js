@@ -5,6 +5,8 @@ import { getHub } from '../realtime/hub.js';
 import { displayName } from './users.js';
 import { User } from '../models/User.js';
 import { Match } from '../models/Match.js';
+import { MARKET_KEYS, marketResults, overStats, scorePicks } from './markets.js';
+import { badgeOf } from './badges.js';
 
 // Optional Redis copy of the totals (see redis/leaderboard.js). null = MongoDB only.
 let store = null;
@@ -31,8 +33,19 @@ function overExists(match, innings, over) {
   return !inningsEnded;
 }
 
-/** Creates a prediction for the match's current cycle. Throws PredictionError on rule breaks. */
-export async function createPrediction({ match, userId, innings, over, bucket }) {
+/**
+ * Creates or adds to a fan's prediction for one over of the match's current cycle: the runs
+ * range and/or market picks. Each pick can be made once; a market already picked (or the runs
+ * range twice) is a DUPLICATE. Throws PredictionError on rule breaks.
+ */
+export async function createPrediction({
+  match,
+  userId,
+  innings,
+  over,
+  bucket = null,
+  picks = {},
+}) {
   const key = { matchId: match._id, cycle: match.cycle, innings, over };
 
   // Locked as soon as any ball of the over exists, including a wide or no-ball.
@@ -43,14 +56,38 @@ export async function createPrediction({ match, userId, innings, over, bucket })
     throw new PredictionError(400, 'NO_SUCH_OVER', 'This over does not exist in the match');
   }
 
-  try {
-    return await Prediction.create({ ...key, userId, bucket });
-  } catch (err) {
-    if (err.code === 11000) {
-      throw new PredictionError(409, 'DUPLICATE', 'You already predicted this over');
-    }
-    throw err;
+  const chosen = Object.fromEntries(
+    Object.entries(picks ?? {}).filter(([k, v]) => MARKET_KEYS.includes(k) && v != null),
+  );
+  if (!bucket && Object.keys(chosen).length === 0) {
+    throw new PredictionError(400, 'VALIDATION_ERROR', 'Pick at least one prediction');
   }
+
+  try {
+    return await Prediction.create({ ...key, userId, bucket, picks: chosen });
+  } catch (err) {
+    if (err.code !== 11000) throw err;
+  }
+  // Already predicted this over: add the new picks, but only where nothing was picked yet.
+  const fields = {};
+  if (bucket) fields.bucket = bucket;
+  for (const [k, v] of Object.entries(chosen)) fields[`picks.${k}`] = v;
+  const unset = Object.fromEntries(Object.keys(fields).map((f) => [f, null]));
+  const updated = await Prediction.findOneAndUpdate(
+    { ...key, userId, scoredAt: null, ...unset },
+    { $set: fields },
+    { returnDocument: 'after' },
+  );
+  if (!updated) {
+    throw new PredictionError(
+      409,
+      'DUPLICATE',
+      bucket && Object.keys(chosen).length === 0
+        ? 'You already predicted this over'
+        : 'You already made that pick for this over',
+    );
+  }
+  return updated;
 }
 
 /** True when this ball finishes its over: the 6th legal ball, or the innings ending mid-over. */
@@ -66,32 +103,40 @@ export function finishesOver(ball, inningsState) {
  */
 export async function scoreOver({ matchId, cycle, innings, over }) {
   const key = { matchId, cycle, innings, over };
-  const [agg] = await Ball.aggregate([
-    { $match: key },
-    { $group: { _id: null, runs: { $sum: '$runs' } } },
-  ]);
-  const overRuns = agg?.runs ?? 0;
+  const balls = await Ball.find(key, { runs: 1, batterRuns: 1, extra: 1, wicket: 1 }).lean();
+  const stats = overStats(balls);
+  const overRuns = stats.runs;
   const actualBucket = bucketFor(overRuns);
+  const results = marketResults(stats);
 
   let scored = 0;
   const pending = await Prediction.find({ ...key, scoredAt: null }).lean();
   for (const p of pending) {
+    const breakdown = scorePicks(p.picks, results);
+    if (p.bucket) breakdown.runs = scorePrediction(p.bucket, actualBucket);
+    const points = Object.values(breakdown).reduce((a, b) => a + b, 0);
+    // Right calls: the exact runs range, and every market picked right.
+    const correct =
+      (p.bucket && breakdown.runs === POINTS_EXACT ? 1 : 0) +
+      MARKET_KEYS.filter((k) => p.picks?.[k] != null && breakdown[k] > 0).length;
     const { modifiedCount } = await Prediction.updateOne(
       { _id: p._id, scoredAt: null },
       {
         $set: {
           overRuns,
           actualBucket,
-          points: scorePrediction(p.bucket, actualBucket),
+          results,
+          breakdown,
+          points,
+          correct,
           scoredAt: new Date(),
         },
       },
     );
     scored += modifiedCount;
     if (modifiedCount && store) {
-      const points = scorePrediction(p.bucket, actualBucket);
       await store
-        .add(matchId, cycle, p.userId.toString(), points, points === POINTS_EXACT)
+        .add(matchId, cycle, p.userId.toString(), points, correct)
         .catch((err) => console.error(`[leaderboard] Redis add failed: ${err.message}`));
     }
   }
@@ -101,7 +146,7 @@ export async function scoreOver({ matchId, cycle, innings, over }) {
       matchId,
       JSON.stringify({
         type: 'leaderboard',
-        over: { cycle, innings, over, overRuns, actualBucket },
+        over: { cycle, innings, over, overRuns, actualBucket, results, stats },
         leaderboard: await leaderboard(matchId, cycle),
         serverTs: Date.now(),
       }),
@@ -140,11 +185,22 @@ export async function leaderboardTotals(matchId, cycle, limit = 0) {
         _id: '$userId',
         points: { $sum: '$points' },
         predictions: { $sum: 1 },
-        exact: { $sum: { $cond: [{ $eq: ['$points', POINTS_EXACT] }, 1, 0] } },
+        // Right calls. Predictions scored before markets existed have no `correct`: there an
+        // exact runs range (10 points) was the one right call.
+        exact: {
+          $sum: {
+            $ifNull: ['$correct', { $cond: [{ $eq: ['$points', POINTS_EXACT] }, 1, 0] }],
+          },
+        },
       },
     },
     { $lookup: { from: 'users', localField: '_id', foreignField: '_id', as: 'user' } },
-    { $set: { name: { $ifNull: [{ $first: '$user.name' }, ''] } } },
+    {
+      $set: {
+        name: { $ifNull: [{ $first: '$user.name' }, ''] },
+        badges: { $ifNull: [{ $first: '$user.badges' }, null] },
+      },
+    },
     { $sort: { points: -1, exact: -1, name: 1, _id: 1 } },
   ];
   if (limit) pipeline.push({ $limit: limit });
@@ -155,6 +211,7 @@ export async function leaderboardTotals(matchId, cycle, limit = 0) {
     points: r.points,
     exact: r.exact,
     predictions: r.predictions,
+    badges: r.badges ?? null,
   }));
 }
 
@@ -171,11 +228,15 @@ export async function rebuildLeaderboard(matchId, cycle) {
 
 async function withNames(rows) {
   const users = await User.find({ _id: { $in: rows.map((r) => r.userId) } })
-    .select('name')
+    .select('name badges')
     .lean();
-  const names = new Map(users.map((u) => [u._id.toString(), u.name ?? '']));
+  const byId = new Map(users.map((u) => [u._id.toString(), u]));
   return rows
-    .map((r) => ({ ...r, name: names.get(r.userId) ?? '' }))
+    .map((r) => ({
+      ...r,
+      name: byId.get(r.userId)?.name ?? '',
+      badges: byId.get(r.userId)?.badges ?? null,
+    }))
     .sort(
       (a, b) =>
         b.points - a.points ||
@@ -195,8 +256,9 @@ function ranked(rows) {
       userId: r.userId,
       name: displayName({ _id: r.userId, name: r.name }), // never expose emails
       points: r.points,
-      exact: r.exact,
+      exact: r.exact, // right calls (kept as "exact" for older clients)
       predictions: r.predictions,
+      badge: badgeOf(r.badges),
     };
   });
 }
@@ -210,8 +272,12 @@ export function predictionJson(p) {
     innings: p.innings,
     over: p.over,
     bucket: p.bucket,
+    picks: p.picks ?? {},
     overRuns: p.overRuns,
     actualBucket: p.actualBucket,
+    results: p.results ?? null,
+    breakdown: p.breakdown ?? null,
+    correct: p.correct ?? null,
     points: p.points,
     scoredAt: p.scoredAt,
   };

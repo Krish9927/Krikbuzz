@@ -3,13 +3,14 @@ import {
   ballChip,
   currentScore,
   describeBall,
+  feedOvers,
   latestBallOfInnings,
   scoreAnnouncement,
 } from './score.js';
 import { RecentOvers } from './RecentOvers.jsx';
+import { api } from '../api/client.js';
 import { useThrottledValue } from '../hooks/useThrottledValue.js';
 
-const FEED_SIZE = 60;
 const BANNER_MS = 8000;
 const ANNOUNCE_EVERY_MS = 10_000;
 
@@ -77,25 +78,101 @@ export function Scoreboard({ score }) {
   );
 }
 
-export function BallFeed({ balls }) {
-  const newestFirst = balls.slice(-FEED_SIZE).reverse();
+/** Overs of commentary shown at first, and how many more each "View more" adds. */
+export const FEED_FIRST_OVERS = 2;
+export const FEED_MORE_OVERS = 2;
+/** How far back (in balls) one fetch of older commentary reaches. */
+const FEED_LOOKBACK = 300;
+
+/**
+ * Ball-by-ball commentary, newest first: the last two overs, then "View more" for earlier ones.
+ * With `matchId`, overs older than the balls the page loaded are fetched from the server.
+ */
+export function BallFeed({ balls, matchId }) {
+  const [shown, setShown] = useState(FEED_FIRST_OVERS);
+  const [older, setOlder] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [exhausted, setExhausted] = useState(false);
+
+  const overs = feedOvers([...older, ...balls]);
+  const firstSeq = overs.length ? Math.min(...overs.at(-1).balls.map((b) => b.seq)) : null;
+  const moreOnServer = Boolean(matchId) && !exhausted && firstSeq !== null && firstSeq > 1;
+  const canShowMore = overs.length > shown || moreOnServer;
+
+  async function viewMore() {
+    const next = shown + FEED_MORE_OVERS;
+    setShown(next);
+    if (overs.length >= next || !moreOnServer) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const since = Math.max(0, firstSeq - FEED_LOOKBACK);
+      const { balls: fetched } = await api(`/api/matches/${matchId}/balls?since=${since}`);
+      const earlier = fetched.filter((b) => b.seq < firstSeq);
+      if (earlier.length === 0) setExhausted(true);
+      setOlder((prev) => [...earlier, ...prev]);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
     <section className="feed" aria-labelledby="feed-title">
       <h2 id="feed-title">Ball by ball</h2>
-      {newestFirst.length === 0 ? (
+      {overs.length === 0 ? (
         <p className="muted">No balls yet.</p>
       ) : (
         <ol className="feed-list">
-          {newestFirst.map((b) => (
-            <li key={b.seq} className="feed-item" data-seq={b.seq}>
-              <span className="feed-label">{b.label}</span>
-              <BallChip ball={b} />
-              <p className={b.commentary ? 'feed-text' : 'feed-text muted'}>
-                {b.commentary?.text ?? describeBall(b)}
-              </p>
+          {overs.slice(0, shown).map((o) => (
+            <li key={o.key} className="feed-over">
+              <h3 className="feed-over-title">
+                Over {o.over + 1} <span className="muted">· innings {o.innings}</span>
+              </h3>
+              <ol className="feed-over-balls">
+                {o.balls.map((b) => (
+                  <li key={b.seq} className="feed-item" data-seq={b.seq}>
+                    <span className="feed-label">{b.label}</span>
+                    <BallChip ball={b} />
+                    <p className={b.commentary ? 'feed-text' : 'feed-text muted'}>
+                      {b.commentary?.text ?? describeBall(b)}
+                    </p>
+                  </li>
+                ))}
+              </ol>
             </li>
           ))}
         </ol>
+      )}
+      {error && (
+        <p className="muted" role="alert">
+          Couldn&apos;t load earlier commentary. {error}
+        </p>
+      )}
+      {(canShowMore || shown > FEED_FIRST_OVERS) && (
+        <div className="over-actions">
+          {canShowMore && (
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={viewMore}
+              disabled={loading}
+            >
+              {loading ? 'Loading…' : 'View more'}
+            </button>
+          )}
+          {shown > FEED_FIRST_OVERS && (
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => setShown(FEED_FIRST_OVERS)}
+            >
+              Show less
+            </button>
+          )}
+        </div>
       )}
     </section>
   );

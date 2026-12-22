@@ -8,6 +8,8 @@ const chatSchema = new mongoose.Schema(
     cycle: { type: Number, default: null },
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     name: { type: String, required: true }, // display name at the time of posting
+    // The poster's prediction badge at the time of posting (lib/badges.js), if any.
+    badge: { type: mongoose.Schema.Types.Mixed, default: null },
     text: { type: String, required: true },
     moderatedBy: { type: String, enum: ['llm', 'local-fallback'], required: true },
   },

@@ -17,6 +17,7 @@ import { useSquad } from '../hooks/useSquad.js';
 import { SimulatorControls } from '../match/SimulatorControls.jsx';
 import { InningsSummaries } from '../match/InningsSummaryCard.jsx';
 import { PreviousMatches } from '../match/PreviousMatches.jsx';
+import { AwardsCard } from '../match/AwardsCard.jsx';
 import { nextOverToPredict, overInProgress } from '../match/score.js';
 import { loadScorecard, saveScorecard } from '../offline/scorecardCache.js';
 import { useOnlineStatus } from '../offline/useOnlineStatus.js';
@@ -100,7 +101,7 @@ export function MatchPage() {
   };
 
   const tabs = shown && [
-    { id: 'commentary', label: 'Commentary', panel: <BallFeed balls={shown.balls} /> },
+    { id: 'commentary', label: 'Commentary', panel: <BallFeed balls={shown.balls} matchId={id} /> },
     { id: 'conditions', label: 'Conditions', panel: <ConditionsPanel squad={squad} /> },
     { id: 'squad', label: 'Squad', panel: <SquadPanel squad={squad} /> },
     {
@@ -178,6 +179,7 @@ export function MatchPage() {
           aside={<Tabs label="Match" tabs={tabs} selected={tab} onSelect={setTab} />}
           below={
             <>
+              <AwardsCard awards={activity.awards} userId={user?.id} />
               <InningsSummaries summaries={activity.summaries} />
               <PreviousMatches archives={activity.archives} />
             </>

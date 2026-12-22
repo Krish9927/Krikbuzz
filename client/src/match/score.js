@@ -96,6 +96,23 @@ export function recentOvers(match, balls, extra = []) {
     }));
 }
 
+/**
+ * Balls grouped by over (across innings and cycles), newest over first and newest ball first
+ * inside each: [{ key, cycle, innings, over, balls }]. Duplicates (same seq) are dropped.
+ */
+export function feedOvers(balls) {
+  const bySeq = new Map(balls.map((b) => [b.seq, b]));
+  const groups = new Map();
+  for (const b of [...bySeq.values()].sort((x, y) => y.seq - x.seq)) {
+    const key = `${b.cycle}:${b.innings}:${b.over}`;
+    if (!groups.has(key)) {
+      groups.set(key, { key, cycle: b.cycle, innings: b.innings, over: b.over, balls: [] });
+    }
+    groups.get(key).balls.push(b);
+  }
+  return [...groups.values()];
+}
+
 /** A short chip for one delivery: { text, kind, label } (label is for screen readers). */
 export function ballChip(ball) {
   if (ball.wicket) return { text: 'W', kind: 'wicket', label: 'Wicket' };

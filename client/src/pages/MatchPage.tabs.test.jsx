@@ -425,3 +425,111 @@ describe('MatchPage squad and conditions tabs', () => {
     expect(await within(panel('Squad')).findByText('Tejas Rook')).toBeInTheDocument();
   });
 });
+
+describe('MatchPage prediction markets and awards', () => {
+  it('predicts a market, then shows the points of every pick when the over ends', async () => {
+    const { ws, fetch } = await openMatch({
+      history: [delivery(1, { over: 0, ball: 1 })],
+      routes: { 'POST /api/matches/demo/predictions': () => [201, { prediction: {} }] },
+    });
+    await openTab('Predict');
+    await userEvent.click(screen.getByRole('button', { name: '11+ runs' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Wicket: Yes, 5 points' }));
+    expect(sentBody(fetch, '/predictions', 1)).toEqual({
+      innings: 1,
+      over: 1,
+      picks: { wicket: 'yes' },
+    });
+    expect(await screen.findByRole('button', { name: 'Wicket: Yes, 5 points' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    ws.serverSend({ type: 'ball', ball: delivery(2, { over: 1, ball: 1 }) });
+    ws.serverSend({
+      type: 'leaderboard',
+      over: {
+        cycle: 1,
+        innings: 1,
+        over: 1,
+        overRuns: 12,
+        actualBucket: '11+',
+        results: {
+          wicket: 'yes',
+          sixes: '1',
+          fours: '0',
+          singles: '2-3',
+          doubles: '0',
+          extras: '0',
+        },
+      },
+      leaderboard: board,
+    });
+    expect(screen.getByTestId('result-toast')).toHaveTextContent(
+      'You scored +15 points (wicket +5, runs +10).',
+    );
+  });
+
+  it('shows the top three of the last match with their badges and comments', async () => {
+    const award = (rank, name, badge, emoji, label, points, comment) => ({
+      matchId: 'demo',
+      cycle: 1,
+      rank,
+      userId: `u${rank}`,
+      name,
+      badge,
+      badgeLabel: label,
+      emoji,
+      specialty: null,
+      points,
+      correct: 3,
+      comment,
+      holds: { type: badge, label, emoji, count: 2, total: 2 },
+    });
+    const awards = [
+      award(
+        1,
+        'Asha',
+        'master',
+        '👑',
+        'Master',
+        40,
+        'Prediction Master: read the match like a captain.',
+      ),
+      award(2, 'Bilal', 'pro', '🥈', 'Pro', 25, 'Pro call-maker.'),
+      award(3, 'Chen', 'specialist', '🎯', 'Specialist', 12, 'Wicket specialist.'),
+    ];
+    const { ws } = await openMatch({
+      routes: { 'GET /api/matches/demo/awards': () => [200, { cycle: null, awards: [] }] },
+    });
+    expect(screen.queryByRole('heading', { name: /Top predictors/ })).toBeNull();
+    ws.serverSend({ type: 'awards', cycle: 1, awards });
+    const card = screen.getByRole('heading', { name: /Top predictors/ }).closest('section');
+    const items = within(card).getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent('Asha');
+    expect(items[0]).toHaveTextContent('Master');
+    expect(items[0]).toHaveTextContent('Prediction Master: read the match like a captain.');
+    expect(within(items[0]).getByTitle('Master badge, won 2 times')).toBeInTheDocument();
+    expect(items[2]).toHaveTextContent('Wicket specialist.');
+  });
+
+  it('shows badges next to names on the board and in chat', async () => {
+    const badge = { type: 'pro', label: 'Pro', emoji: '🥈', count: 3, total: 4 };
+    await openMatch({
+      routes: {
+        'GET /api/matches/demo/leaderboard': () => [
+          200,
+          { leaderboard: [{ ...board[0], badge }, board[1]] },
+        ],
+        'GET /api/matches/demo/chat': () => [200, { messages: [{ ...chatMsg(1, 'Hi'), badge }] }],
+      },
+    });
+    await openTab('Board');
+    expect(
+      await within(panel('Board')).findByTitle('Pro badge, won 3 times (4 badges in all)'),
+    ).toHaveTextContent('Pro ×3');
+    await openTab('Chat');
+    expect(await within(panel('Chat')).findByTitle(/Pro badge/)).toBeInTheDocument();
+  });
+});
