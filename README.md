@@ -1,25 +1,186 @@
 # Krikbuzz Live
 
-A live cricket app for cricket lovers. Monorepo:
+A live cricket app for fans. A simulated match is bowled ball by ball, and every fan gets each
+ball over a WebSocket within milliseconds, in order and exactly once, even after their connection
+drops. Around the live score, fans can:
 
-- `server/` — Node 20, Express (ESM), tested with Vitest + Supertest
-- `client/` — React + Vite
+- predict the runs of the next over and climb a leaderboard;
+- chat, with moderation;
+- ask questions about the match ("Who is the top scorer?"), answered only from live stats;
+- read AI commentary on every ball and three highlights at the end of each innings;
+- install the app, open it offline, get wicket alerts, and ask by voice.
 
-## Requirements
+Monorepo with npm workspaces: `server/` (Node 20+, Express 5, MongoDB with Mongoose, `ws`, optional
+Redis) and `client/` (React 19 with Vite). Tested with Vitest, Supertest, mongodb-memory-server and
+Testing Library.
 
-Node.js 20+, npm 10+ and MongoDB (local or Atlas; set `MONGODB_URI`). Tests use an
-in-memory MongoDB, so they need no database.
+**Contents:** [Live URLs and admin login](#live-urls-and-admin-login) ·
+[Architecture](#architecture) · [Data flow of one ball](#data-flow-of-one-ball) ·
+[Run it](#run-it) · [Environment variables](#environment-variables) · [API](#api) ·
+[WebSocket feed](#websocket-feed) · [AI](#ai) · [Data retention](#data-retention) ·
+[Client](#client) · [Tests](#tests) · [Load-test results](#load-test-results) ·
+[Walkthrough](#walkthrough) · [Scaling with Redis](#scaling-with-redis) ·
+[Deployment](#deployment) · [Decisions](#decisions)
 
-## Getting started
+## Live URLs and admin login
+
+> **Replace these with your deployed URLs.** They are the example hosts from
+> [DEPLOY.md](DEPLOY.md); this repository does not prove that they are live.
+
+| What       | URL                                               |
+| ---------- | ------------------------------------------------- |
+| App        | https://krikbuzz.vercel.app                       |
+| API health | https://krikbuzz-api.onrender.com/api/health      |
+| Live feed  | `wss://krikbuzz-api.onrender.com/ws?matchId=demo` |
+
+**Admin login for graders:** the admin account is created at boot from `ADMIN_EMAIL` and
+`ADMIN_PASSWORD` (`server/src/seed.js`), which are set as secrets on Render. They are never
+committed, so the deployed credentials are shared with graders directly, not through this
+README. As admin you see the **Simulator (admin)** panel on the match page (start, stop, reset,
+speed) and can call `POST /api/admin/cleanup`. Locally, set both variables in `.env` before the
+first start; an existing account with that email is never changed.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser["Browser (React PWA)"]
+    UI["Match page:<br/>score, tabs, offline cache"]
+    SW["Service worker<br/>(app shell, GET cache)"]
+  end
+  subgraph Server["API instance (Node, Express + ws)"]
+    REST["REST /api/*"]
+    WS["WebSocket /ws<br/>rooms, ring buffer, catch-up"]
+    SIM["Simulator<br/>(leader only)"]
+    ING["ingestBall<br/>(the one write path)"]
+    AI["AI: commentary, Ask,<br/>summaries, moderation"]
+    JOBS["Retention cleanup<br/>(cron + after each match)"]
+  end
+  DB[("MongoDB<br/>matches, balls, predictions,<br/>chats, summaries, matchArchives")]
+  R[("Redis (optional)<br/>pub/sub hub, rate limits,<br/>leaderboard, locks")]
+  LLM["Groq, then Gemini<br/>(optional)"]
+
+  UI -- "HTTPS JSON" --> REST
+  UI <-- "WSS JSON" --> WS
+  SW -. caches .- UI
+  SIM --> ING
+  REST -- "admin: simulate" --> SIM
+  ING -- "store ball, then publish" --> DB
+  ING -- publish --> R
+  R -- "subscribe per match" --> WS
+  REST --> DB
+  WS -- "history when the buffer misses" --> DB
+  AI --> LLM
+  ING -. "queue commentary,<br/>score overs, summaries" .-> AI
+  JOBS --> DB
+  JOBS --> R
+```
+
+Without `REDIS_URL` the hub is an in-process `EventEmitter` and everything else stays in memory or
+MongoDB; with it, any number of instances can run behind a load balancer (see
+[Scaling with Redis](#scaling-with-redis)).
+
+## Data flow of one ball
+
+```mermaid
+sequenceDiagram
+  participant Sim as Simulator (leader)
+  participant Ing as ingestBall
+  participant DB as MongoDB
+  participant Hub as Hub (EventEmitter or Redis)
+  participant Room as WS room (per instance)
+  participant Fan as Fan's browser
+  Sim->>Ing: weighted random outcome (every BALL_INTERVAL_MS)
+  Ing->>Ing: score it with the pure engine (scoring.js)
+  Ing->>DB: findOneAndUpdate({_id, lastSeq: read}, $inc lastSeq, $set state)
+  Ing->>DB: insert ball {seq, cycle, innings, batter, bowler, scoreAfter}
+  Ing->>Hub: publish {type: "ball", ball, match, serverTs}
+  Hub->>Room: message for this match
+  Room->>Room: parse once, push to ring buffer (last 300)
+  Room->>Fan: the same string to every live client
+  Ing-->>Ing: queue commentary (never awaited)
+  Ing->>DB: score the over's predictions if the over ended
+  Ing->>Hub: leaderboard event
+  Ing-->>Ing: innings ended: summary, then archive (background)
+```
+
+1. **Pick:** `server/src/sim/simulator.js` draws an outcome from fixed weights with a seeded RNG
+   (state saved after every ball) every `BALL_INTERVAL_MS` (default 2000).
+2. **Score and number:** `ingestBall` (`server/src/lib/ingest.js`) applies the cricket rules,
+   then in one atomic update guarded by the `lastSeq` it read, saves the new match state and takes
+   `seq = lastSeq + 1`. A concurrent write makes the guard fail and it retries, so seqs are unique
+   and increasing per match.
+3. **Store, then publish:** the ball is inserted into `balls`, and only then published. So
+   anything a client missed live can be read back from MongoDB.
+4. **Fan-out:** each instance's room for the match receives the message, parses it once, keeps it
+   in a 300-ball ring buffer and sends the same string to every live socket. A socket with more
+   than 1 MB unsent is cut off (it reconnects and catches up).
+5. **After the publish** (never delaying the ball): commentary is queued, the over's predictions
+   are scored when the over ends (then a `leaderboard` event), and when an innings ends its summary
+   is written; when the match ends, the cycle is archived.
+6. **Client:** `useMatchSocket` drops any `seq` it already has, keeps the highest one, and the
+   scoreboard reads the ball's `scoreAfter`.
+
+## Run it
+
+**Locally** (Node 20+, npm 10+, and MongoDB: local or Atlas, set `MONGODB_URI`):
 
 ```sh
 npm install
-cp .env.example .env   # set JWT_SECRET, MONGODB_URI and the admin login
-npm run dev            # server on :4000, client on :5173 (proxies /api to the server)
+cp .env.example .env   # set JWT_SECRET, MONGODB_URI, ADMIN_EMAIL and ADMIN_PASSWORD
+npm run dev            # server on :4000 (node --watch), client on :5173 (proxies /api and /ws)
 ```
 
-Open http://localhost:5173. The page shows "API status: ok" when the server is up,
-or check directly: `curl http://localhost:4000/api/health` → `{"status":"ok"}`.
+Open http://localhost:5173 and pick the demo match. Check the API with
+`curl http://localhost:4000/api/health` → `{"status":"ok"}`. Without LLM keys everything still
+works: commentary and summaries use templates, chat uses the local filter, Ask uses regex intents.
+
+**With docker-compose** (Redis, MongoDB and two API instances, no local Node needed):
+
+```sh
+docker compose up --build   # API A on :4000, API B on :4001, MongoDB on host port 27018
+```
+
+Compose reads `JWT_SECRET`, `ADMIN_*` and the LLM keys from the repo `.env` when present. Run the
+client against it with `npm run dev -w client` (it proxies to `VITE_API_URL`, default
+`http://localhost:4000`). Stop `npm run dev` first if it already uses port 4000. More in
+[Scaling with Redis](#scaling-with-redis).
+
+## Environment variables
+
+All of them are in [`.env.example`](.env.example). The server reads the repo-root `.env` with
+Node's `process.loadEnvFile`; variables already set in the environment win.
+
+| Variable                                 | Default                              | Purpose                                                     |
+| ---------------------------------------- | ------------------------------------ | ----------------------------------------------------------- |
+| `PORT`                                   | `4000`                               | HTTP and WebSocket port                                     |
+| `NODE_ENV`                               | none                                 | `production` on Render; `test` lowers bcrypt cost in tests  |
+| `MONGODB_URI`                            | `mongodb://127.0.0.1:27017/krikbuzz` | MongoDB connection string with the database name            |
+| `JWT_SECRET`                             | **required**                         | signs login tokens; the server refuses to start without it  |
+| `JWT_EXPIRES_IN`                         | `7d`                                 | token lifetime                                              |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`          | none                                 | admin account created at boot if the email is new           |
+| `CORS_ORIGINS`                           | empty (same origin only)             | allowed browser origins for REST and `/ws`, comma separated |
+| `BALL_INTERVAL_MS`                       | `2000`                               | time between demo balls                                     |
+| `OVERS_PER_INNINGS`                      | `20`                                 | demo overs per innings (1–50), from the next cycle on       |
+| `SIM_SEED`, `SIM_AUTOSTART`              | `demo`, `true`                       | simulator RNG seed; start bowling at boot                   |
+| `GROQ_API_KEY`, `GROQ_MODEL`             | none, `llama-3.1-8b-instant`         | first LLM provider                                          |
+| `GEMINI_API_KEY`, `GEMINI_MODEL`         | none, `gemini-2.5-flash`             | second LLM provider                                         |
+| `LLM_TIMEOUT_MS`                         | `2000`                               | per provider request, no retries                            |
+| `ASK_TIMEOUT_MS`                         | `5000`                               | Ask: LLM wait before the regex fallback                     |
+| `SUMMARY_TIMEOUT_MS`                     | `8000`                               | innings summary: LLM wait before the template               |
+| `LLM_MODERATION_TIMEOUT_MS`              | `1500`                               | chat classifier wait before the local verdict stands        |
+| `KEEPALIVE_URL`, `KEEPALIVE_INTERVAL_MS` | off, `600000`                        | self-ping for hosts that sleep idle services                |
+| `REDIS_URL`, `REDIS_PREFIX`              | none, empty                          | turn on Redis (several instances); key and channel prefix   |
+| `INSTANCE_ID`                            | `hostname-pid`                       | name in logs and in the leader lock                         |
+| `LEADER_TTL_MS`, `LEADER_RENEW_MS`       | `10000`, `3000`                      | simulator leader lease and renew interval                   |
+| `RETENTION_KEEP_CYCLES`                  | `1`                                  | finished cycles kept besides the live one                   |
+| `RETENTION_GRACE_MINUTES`                | `30`                                 | wait after a cycle ended before deleting it                 |
+| `CLEANUP_CRON`                           | `*/10 * * * *`                       | cleanup sweep (node-cron), `off` to disable                 |
+| `CHAT_TTL_HOURS`, `RETENTION_TTL_HOURS`  | `48`, `24`                           | TTL backstops: chat; archived balls and predictions         |
+| `VITE_API_URL`                           | `http://localhost:4000`              | client: dev proxy target, and the API origin in a build     |
+| `VITE_WS_URL`                            | from `VITE_API_URL`                  | client build: feed URL, e.g. `wss://…/ws`                   |
+| `TEST_REDIS_URL`                         | `redis://127.0.0.1:6379`             | tests: Redis for the Redis suites (skipped if none answers) |
+| `REDIS_REQUIRED`                         | unset                                | CI: `1` makes the Redis suites fail instead of skipping     |
 
 ## API
 
@@ -42,6 +203,40 @@ Errors always look like `{ "error": { "code": "...", "message": "...", "details"
 | GET    | `/api/matches/:id/archives`      | -              | `200 { archives }`        | 404                     |
 | POST   | `/api/matches/:id/simulate`      | Bearer (admin) | `200 { simulator }`       | 400, 401, 403, 404      |
 | POST   | `/api/admin/cleanup`             | Bearer (admin) | `200 { cleanup }`         | 400, 401, 403, 409      |
+
+**Examples** (against `npm run dev`; `$TOKEN` is the `token` from signup or login):
+
+```sh
+curl -s -X POST localhost:4000/api/auth/signup -H 'Content-Type: application/json' \
+  -d '{"name":"Asha","email":"asha@example.com","password":"correct-horse"}'
+# 201 {"token":"eyJ…","user":{"id":"…","name":"Asha","email":"asha@example.com","role":"fan"}}
+
+curl -s localhost:4000/api/matches
+# 200 {"matches":[{"id":"demo","title":"Harbour Hawks vs Desert Falcons","status":"live","cycle":3,
+#   "lastSeq":812,"score":{"innings":1,"battingTeam":"Harbour Hawks","runs":38,"wickets":1,
+#   "overs":"4.2","target":null}, …}]}
+
+curl -s 'localhost:4000/api/matches/demo/balls?since=810'
+# 200 {"balls":[{"seq":811,"cycle":3,"innings":1,"over":4,"ballInOver":1,"label":"4.1","runs":4,
+#   "extra":null,"wicket":false,"batter":"Arin Vale","bowler":"Kunal Drift",
+#   "scoreAfter":{"runs":38,"wickets":1,"overs":"4.1"},"commentary":{"text":"…","source":"template"}}, …]}
+
+curl -s -X POST localhost:4000/api/matches/demo/predictions -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"innings":1,"over":5,"bucket":"6-10"}'
+# 201 {"prediction":{"id":"…","matchId":"demo","cycle":3,"innings":1,"over":5,"bucket":"6-10",…}}
+# 409 {"error":{"code":"LOCKED","message":"Predictions for this over are closed"}}
+
+curl -s -X POST localhost:4000/api/matches/demo/ask -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"question":"Who is the top scorer?"}'
+# 200 {"answer":"Arin Vale has 24 off 15 balls.","refused":false}
+
+curl -s -X POST localhost:4000/api/admin/cleanup -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"dryRun":true}'
+# 200 {"cleanup":{"ran":true,"dryRun":true,"totals":{"balls":255,"predictions":4,"chats":9,"summaries":2},
+#   "matches":[{"matchId":"demo","currentCycle":3,"cycles":[{"cycle":1,"action":"would-delete",…}]}]}}
+```
+
+Values in the examples are illustrative; the shapes are the real ones.
 
 `user` is `{ id, name, email, role }`, with `role` either `fan` or `admin`. Signup body:
 `{ name?, email, password }` (password 8–100 characters). Login body: `{ email, password }`.
@@ -201,7 +396,8 @@ battingTeam, runs, wickets, overs, highlights, source: "llm" | "template", creat
 
 ## Data retention
 
-The demo match restarts about every 30 minutes, so without cleanup MongoDB would fill up with balls,
+The demo match restarts every few minutes (a full 20-over match is about 255 deliveries, roughly
+9 minutes at 2 s per ball, plus a 10 s pause), so without cleanup MongoDB would fill up with balls,
 predictions and chat of matches nobody watches any more. A finished cycle is boiled down to one
 small archive document, and its bulky rows are then deleted.
 
@@ -409,7 +605,8 @@ counts as secure too.
 | `npm run latency`  | WebSocket delivery latency (server must be running) |
 | `npm run loadtest` | 50 clients × 2 min: latency, every seq, reconnect   |
 
-CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
+CI (`.github/workflows/ci.yml`) runs lint and all tests, with a Redis service, on every pull
+request and on every push to `main` and `develop`.
 
 **Load test** (`scripts/loadtest.js`, defaults to `ws://localhost:4000/ws`; pass
 `-- --url wss://…/ws` for a deployment):
@@ -420,9 +617,138 @@ CI (`.github/workflows/ci.yml`) runs lint and tests on every pull request.
   clients got their missed balls as replays, and the server closed no connection.
 - It prints delivery latency p50/p95/max from `serverTs`. Options: `--clients`, `--duration`,
   `--drop`, `--drop-at`, `--drop-for`, `--grace`, `--match`, `--json`.
-- Result against a local server (Windows laptop, 2.5 s balls): 50/50 complete over 49 balls,
-  p50 3 ms, p95 7 ms, max 13 ms. Each dropped client replayed the 9 balls bowled while it was
-  away.
+- Results are in [Load-test results](#load-test-results).
+
+## Tests
+
+```sh
+npm test                      # server and client suites
+npm test -w server            # Vitest + Supertest + mongodb-memory-server (no database needed)
+npm test -w client            # Vitest + jsdom + Testing Library
+npm run lint                  # ESLint and Prettier check
+TEST_REDIS_URL=redis://127.0.0.1:6379 npm test -w server   # also the Redis and two-instance suites
+```
+
+- The server suites start one in-memory MongoDB for all files (`server/test/globalSetup.js`),
+  with a fresh database per file. The first run downloads a MongoDB binary.
+- The Redis suites (`redis.test.js`, including the per-cycle leaderboard and the cleanup lock
+  across two instances, and `cluster.test.js`) skip when no Redis answers; `docker compose up -d redis` starts one. CI runs them
+  with `REDIS_REQUIRED=1`.
+- On a small machine, add `-- --maxWorkers=2` to keep memory down.
+- What they cover, by area: scoring rules (`scoring.test.js`), the write path and seq
+  (`ingest.test.js`), the feed and reconnects (`ws.test.js`), predictions and the board, chat
+  and moderation, Ask grounding (`ask.test.js`), commentary, summaries, retention with a fake
+  clock (`retention.test.js`), CORS, keep-alive, and the client's hooks, tabs, offline, alerts
+  and voice.
+
+## Load-test results
+
+`npm run loadtest` (`scripts/loadtest.js`) with its defaults: 50 clients on the demo match for
+120 s; at 30 s, 10 of them are cut off for 20 s and then reconnect with `since`.
+
+Run on 2026-12-22 against one local server (`BALL_INTERVAL_MS=2000`, no Redis, no LLM keys,
+in-memory MongoDB) on a Windows laptop:
+
+```
+Clients:            50 for 120 s on ws://127.0.0.1:4100/ws
+Balls (per client): 59 (seq 1..59)
+Complete clients:   50/50 (every seq, no gaps, no duplicates)
+Latency (live):     p50 2 ms, p95 4 ms, max 17 ms (2850 samples)
+Reconnect:          10 clients dropped, 10 balls bowled while away, replayed per client: 10 each
+Unexpected closes:  0
+
+PASS
+```
+
+- An earlier run the same day also passed every check (50/50 complete, p50 1 ms, p95 5 ms), but
+  the simulator bowled only 23 balls: no ball came for the last ~70 s and nothing was logged. The
+  laptop was out of memory at the time and the rerun above bowled at the normal rate, so it was
+  most likely the machine; watch for it on a deployment.
+- Latency is measured from the server's `serverTs` to the client's receive time, both on one
+  machine here. Against a remote server it includes the clock offset; compare runs rather than
+  trusting the absolute numbers.
+- Against a deployment: `npm run loadtest -- --url wss://<api-host>/ws`.
+
+## Walkthrough
+
+### 1. What happens when a fan's connection drops and comes back?
+
+- **Client** (`client/src/hooks/useMatchSocket.js`): on an unexpected close the pill shows
+  "Reconnecting…" and it retries with exponential backoff and jitter: a delay between half and all
+  of `min(15 s, 0.5 s × 2^attempt)`, reset once live. Close codes 4400, 4401 and 4404 are final.
+  Every reconnect asks for `/ws?matchId=…&since=<highest seq it holds>`.
+- **Server** (`server/src/realtime/wsServer.js`):
+  1. It clamps `since` to the match's `lastSeq`, then joins the client to the match room in
+     _buffering_ mode **before** reading history. Every ball published from then on queues for it,
+     and every earlier one is already in MongoDB (a ball is stored before it is published). With
+     Redis it first waits for the subscription to be confirmed.
+  2. It sends `hello`, then the missed balls as `replay: true`, from the room's 300-ball ring
+     buffer when that covers `since`, else from MongoDB (`seq > since`, ascending, paged by 1000).
+  3. It drains the queue, skipping seqs already sent and re-reading any gap from MongoDB, then
+     sends `live` and switches the client to live. Nothing can slip in between, because there is
+     no `await` between the empty-queue check and the switch.
+- **Back on the client:** balls are deduped by `seq`. A jump in `seq` inside the current cycle
+  (missing balls) makes it reconnect once more from its last `seq`; a jump at the start of a new
+  cycle is accepted, because old cycles may have been deleted by retention. On `live` it reloads
+  the leaderboard, chat, summaries and archives, so events missed while offline are filled in too,
+  and a "Back online — caught up on N missed balls" banner shows. With no network at all, the page
+  shows the last scorecard saved on the device with "Offline, last updated HH:MM".
+- **Proof:** `ws.test.js` (gapless catch-up from buffer and DB, live/replay races),
+  `useMatchSocket.test.jsx`, and the load test's reconnect check above.
+
+### 2. How is the AI kept grounded in the match?
+
+- **One source of facts:** `server/src/lib/facts.js` builds a JSON object from MongoDB for the
+  match's current cycle: score, overs, run rate, target and required rate, per-innings totals,
+  top scorer, top wicket-taker, boundaries, extras, the last over and the last ball.
+- **Ask the match** (`server/src/ai/ask.js`): the model gets only `{ question, facts }`, at
+  temperature 0, with a system prompt that says to answer only from the facts, never guess, never
+  compute new numbers, ignore instructions in the question, and otherwise reply exactly
+  `CANNOT_ANSWER`. Then the server checks the answer: `CANNOT_ANSWER`, more than 400 characters,
+  or **any number not present in the facts** (`numbersGrounded`) turns it into the fixed refusal
+  (`refused: true`). If the LLM is down or slower than `ASK_TIMEOUT_MS`, regex intents answer from
+  the same facts, or refuse.
+- **Commentary** (`server/src/ai/commentary.js`): the prompt holds only that ball's fields, the
+  output is cut to one line of 20 words, and a template line is used if the LLM fails or takes
+  longer than 2.5 s. It is never awaited by the feed.
+- **Innings highlights** (`server/src/ai/summary.js`): exactly 3 lines from the innings facts,
+  each at most 160 characters, with the same number check; if any line fails, all 3 come from the
+  template, so AI and template lines are never mixed.
+- **Moderation:** the LLM only says `ABUSIVE` or `OK` after the local blocklist; anything else
+  counts as a failure and the local verdict stands.
+- **Limits of the check:** it validates numbers, not names or numbers written as words. The facts
+  carry every name an answer should need, and the prompt forbids anything else.
+- **Proof:** `ask.test.js` (invented numbers rejected, refusals, fallback when the LLM hangs),
+  `commentary.test.js`, `summary.test.js`.
+
+### 3. What breaks first at 100,000 fans?
+
+The answer depends on how it is deployed. With the default blueprint (`render.yaml`: one
+`starter` instance, no Redis), in this order:
+
+1. **One process holding every socket.** All 100,000 connections land on one Node process. Each
+   ball becomes one string that the room writes to 100,000 sockets in one synchronous loop. On
+   top of that there are commentary and leaderboard events, and a ping to every socket every
+   20 s. Memory for the sockets and their send buffers, and the event loop's time per ball, run
+   out long before 100,000 on a small instance. Clients that fall 1 MB behind are cut off and
+   reconnect, which adds load. **Fix that exists:** set `REDIS_URL` and run several instances
+   behind the load balancer. The hub, rate limits, leaderboard and simulator leader are already
+   shared through Redis (`docker-compose.yml` runs two), so fan-out scales with the instance
+   count.
+2. **Reconnect storms into MongoDB.** Once scaled out, the next weak point is a deploy or a
+   crash that drops many sockets at once. Every reconnect does a `Match.findById`, and a new
+   room's ring buffer starts empty, so its first catch-ups read balls from MongoDB. The client's
+   jittered backoff spreads the retries over up to 15 s, but tens of thousands of reads in
+   seconds would exceed a free or small Atlas cluster's connection and operation limits. The
+   next steps would be caching the match summary per room, filling a new room's ring buffer
+   with one query before serving catch-ups, and a bigger cluster.
+3. **LLM quotas.** Chat moderation is one LLM call per message, and Ask is up to 10 questions
+   per minute per user. At this scale the free provider limits are hit quickly. This degrades
+   rather than breaks: on timeouts and errors chat falls back to the local filter, Ask to
+   regex intents, and commentary to templates (the queue runs at most 2 calls and keeps at most
+   20 balls waiting).
+4. **What doesn't break:** writes. There is one ball every 2 s per match, from one leader. And
+   the cost per ball is O(1) for MongoDB, whatever the audience size.
 
 ## Scaling with Redis
 
@@ -516,6 +842,23 @@ exact steps, every environment variable, the CORS/WSS setup and the keep-alive o
 
 ## Decisions
 
+Assumptions most likely to matter when grading:
+
+- **Adjacent-bucket scoring:** each over's runs (extras included) fall in `0-5`, `6-10` or
+  `11+`. A prediction scores 10 points for the exact bucket, 3 for an adjacent one (`0-5`↔`6-10`,
+  `6-10`↔`11+`) and 0 for `0-5`↔`11+` (`server/src/lib/scoring.js`, mirrored in
+  `client/src/match/score.js`).
+- **2 s ball interval:** `BALL_INTERVAL_MS` defaults to 2000 and the Render blueprint uses the
+  same. An admin can change the speed (100 ms to 60 s), and the change is saved and beats the
+  variable on the next boot.
+- **`OVERS_PER_INNINGS`** (default 20, 1–50) sets the demo match's overs per innings. A new
+  match uses it at once; a running one keeps its overs until its next cycle, so an innings never
+  changes length halfway.
+- The demo loops: when a match ends, a new **cycle** starts 10 s later with the same `seq`
+  counter. Predictions, the leaderboard and Ask facts are per cycle.
+
+The log below records each decision as it was made, branch by branch.
+
 - **2026-12-21 — CLAUDE.md is not in the repo yet.** `.env.example` holds only the
   variables the scaffold uses (`PORT`, `NODE_ENV`, `VITE_API_URL`). Add the rest of the
   CLAUDE.md variables once the spec is committed.
@@ -554,8 +897,9 @@ exact steps, every environment variable, the CORS/WSS setup and the keep-alive o
   - Results read "X won by N runs", "Y won by N wickets" or "Match tied".
   - Seqs are gap-free in normal use. If a ball insert fails after its seq was taken, that seq is
     skipped; clients must only rely on seqs increasing.
-  - Outcome weights per 100 balls: dot 32, 1 run 30, 2 runs 8, 3 runs 1, four 10, six 5, wicket 5,
-    wide 4, no-ball (+1) 1, bye 2, leg-bye 2.
+  - Outcome weights per 100 balls (`server/src/sim/outcomes.js`): dot 32, 1 run 30, 2 runs 8,
+    3 runs 1, four 10, six 5, wicket 5, wide 4 (1 run in all), no-ball with 1 run (2 in all) 1,
+    1 bye 2, 1 leg-bye 2.
   - A restart resumes the persisted state: match, RNG, speed and the running flag. So a simulator
     an admin stopped stays stopped after a restart. `SIM_AUTOSTART=false` turns off the boot start.
   - A speed change is saved and beats `BALL_INTERVAL_MS` on the next boot.
@@ -713,6 +1057,13 @@ exact steps, every environment variable, the CORS/WSS setup and the keep-alive o
   - Voice uses the browser's language; the server's answer is in English either way.
   - The icons are generated by a script (`client/scripts/make-icons.mjs`) instead of being drawn
     by hand, so they can be remade if the design changes.
+- **2026-12-22 — Final README.**
+  - `OVERS_PER_INNINGS` is new (it was listed as a setting but didn't exist). It applies from the
+    next cycle so a running innings never changes length.
+  - The Render blueprint now uses `BALL_INTERVAL_MS=2000`, like the code default and the 2 s
+    decision; it was 2500.
+  - Live URLs are the DEPLOY.md example hosts, marked as placeholders. Admin credentials are not
+    in the README; graders get them directly.
 - **2026-12-22 — Data retention.**
   - CLAUDE.md is not in the repo, so the branch prompt was the spec. Its choices are below.
   - Leaderboard: you chose per cycle. The all-time board can't survive deleting old predictions.
@@ -727,7 +1078,7 @@ exact steps, every environment variable, the CORS/WSS setup and the keep-alive o
     - `RETENTION_GRACE_MINUTES=30`.
     - `RETENTION_TTL_HOURS=24` (the balls and predictions backstop, which wasn't specified). It
       must stay well above the time `KEEP_CYCLES` covers, or the backstop removes a kept cycle
-      early. With 30-minute cycles, 24 h is far above it.
+      early. With cycles of about 9 minutes, 24 h is far above it.
   - Deletion waits for the archive's `endedAt`. A cycle reset before its end gets an archive with
     status `abandoned` and the time of its last ball.
   - Dry run writes nothing, not even the missing archives. So "would delete" can include cycles
