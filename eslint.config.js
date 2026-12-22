@@ -8,7 +8,7 @@ export default [
   { ignores: ['**/node_modules/**', '**/dist/**', '**/coverage/**'] },
   js.configs.recommended,
   {
-    files: ['server/**/*.js', 'scripts/**/*.js', '*.js'],
+    files: ['server/**/*.js', 'scripts/**/*.js', 'client/scripts/**/*.mjs', '*.js'],
     languageOptions: { globals: globals.node },
   },
   {

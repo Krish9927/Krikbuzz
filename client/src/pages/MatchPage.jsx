@@ -14,6 +14,11 @@ import { AskPanel } from '../match/AskPanel.jsx';
 import { SimulatorControls } from '../match/SimulatorControls.jsx';
 import { InningsSummaries } from '../match/InningsSummaryCard.jsx';
 import { nextOverToPredict, overInProgress } from '../match/score.js';
+import { loadScorecard, saveScorecard } from '../offline/scorecardCache.js';
+import { useOnlineStatus } from '../offline/useOnlineStatus.js';
+import { OfflineBanner } from '../offline/OfflineBanner.jsx';
+import { useWicketAlerts } from '../notify/useWicketAlerts.js';
+import { WicketAlertToggle } from '../notify/WicketAlertToggle.jsx';
 
 /** How many recent balls to load when opening a match. */
 const HISTORY = 60;
@@ -22,7 +27,7 @@ export function MatchPage() {
   const { id } = useParams();
   const { token, user } = useAuth();
   const [since, setSince] = useState(null);
-  const [loadError, setLoadError] = useState(null);
+  const [loadError, setLoadError] = useState(null); // { message, network }
   const [attempt, setAttempt] = useState(0);
   const [tab, setTab] = useState('commentary');
 
@@ -31,33 +36,71 @@ export function MatchPage() {
     api('/api/matches', { signal: controller.signal })
       .then(({ matches }) => {
         const match = matches.find((m) => m.id === id);
-        if (!match) setLoadError('This match does not exist.');
+        if (!match) setLoadError({ message: 'This match does not exist.' });
         else setSince(Math.max(0, match.lastSeq - HISTORY));
       })
-      .catch((err) => err.name !== 'AbortError' && setLoadError(err.message));
+      .catch(
+        (err) =>
+          err.name !== 'AbortError' &&
+          setLoadError({ message: err.message, network: err.status === 0 }),
+      );
     return () => controller.abort();
   }, [id, attempt]);
 
+  // Opened offline with nothing cached by the service worker: try again once the network is back.
+  useEffect(() => {
+    if (!loadError?.network) return undefined;
+    const onOnline = () => {
+      setLoadError(null);
+      setAttempt((n) => n + 1);
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [loadError]);
+
   const activity = useMatchActivity(id, token);
+  const alerts = useWicketAlerts();
+  const online = useOnlineStatus();
   const feed = useMatchSocket(since === null ? null : id, {
     initialSince: since ?? 0,
-    onMessage: activity.onMessage,
+    onMessage: (msg) => {
+      activity.onMessage(msg);
+      alerts.onMessage(msg);
+    },
   });
+
+  // Keep the latest scorecard on this device, so the page can open without a network.
+  useEffect(() => {
+    if (feed.match) saveScorecard(id, { match: feed.match, balls: feed.balls });
+  }, [id, feed.match, feed.balls]);
+
+  // A small localStorage read; reading it each render keeps "last updated" exact.
+  const saved = loadScorecard(id);
+  // No live feed yet but a saved scorecard and no network (offline, unreachable, or retrying).
+  const showSaved =
+    !feed.match &&
+    saved !== null &&
+    (!online || Boolean(loadError?.network) || feed.status === 'reconnecting');
+  const shown = feed.match
+    ? feed
+    : showSaved
+      ? { status: 'offline', match: saved.match, balls: saved.balls, caughtUp: null }
+      : null;
 
   const retry = () => {
     setLoadError(null);
     setAttempt((n) => n + 1);
   };
 
-  const tabs = feed.match && [
-    { id: 'commentary', label: 'Commentary', panel: <BallFeed balls={feed.balls} /> },
+  const tabs = shown && [
+    { id: 'commentary', label: 'Commentary', panel: <BallFeed balls={shown.balls} /> },
     {
       id: 'predict',
       label: 'Predict',
       panel: (
         <PredictPanel
-          next={nextOverToPredict(feed.match, feed.balls)}
-          inProgress={overInProgress(feed.match, feed.balls)}
+          next={nextOverToPredict(shown.match, shown.balls)}
+          inProgress={overInProgress(shown.match, shown.balls)}
           picks={activity.picks}
           onPredict={activity.predict}
           user={user}
@@ -97,17 +140,23 @@ export function MatchPage() {
       <p className="back">
         <Link to="/">← All matches</Link>
       </p>
-      {loadError ? (
-        <ErrorState message={`Couldn't open the match. ${loadError}`} onRetry={retry} />
+      {loadError && !showSaved ? (
+        <ErrorState message={`Couldn't open the match. ${loadError.message}`} onRetry={retry} />
       ) : feed.status === 'error' ? (
         <ErrorState message={feed.error ?? 'Lost the live feed.'} onRetry={retry} />
-      ) : !feed.match ? (
+      ) : !shown ? (
         <SkeletonList count={3} label="Loading match" />
       ) : (
         <MatchCentre
-          feed={feed}
+          feed={shown}
           notices={
             <>
+              {(showSaved || !online) && <OfflineBanner savedAt={saved?.savedAt} />}
+              <WicketAlertToggle
+                permission={alerts.permission}
+                enabled={alerts.enabled}
+                onToggle={alerts.toggle}
+              />
               <ResultToast toast={activity.toast} onDismiss={activity.dismissToast} />
               {user?.role === 'admin' && <SimulatorControls matchId={id} token={token} />}
             </>

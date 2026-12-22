@@ -11,6 +11,7 @@ const PILL = {
   live: { text: 'Live', kind: 'live' },
   reconnecting: { text: 'Reconnecting…', kind: 'pending' },
   error: { text: 'Disconnected', kind: 'error' },
+  offline: { text: 'Offline', kind: 'error' },
 };
 
 export function ConnectionPill({ status }) {
