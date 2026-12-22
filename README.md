@@ -290,6 +290,56 @@ A production build calls `VITE_API_URL` directly and opens the feed at `VITE_WS_
   error, locked, 429 countdown, 422 blocked, refusal), plus keyboard tests for the tabs and
   admin-only visibility of the simulator control.
 
+## Offline, wicket alerts and voice
+
+Three browser features, each in a small module with its own tests. Each one switches itself off
+where the browser can't support it. All three need HTTPS, which the Vercel link has; `localhost`
+counts as secure too.
+
+- **Installable PWA, opens offline** (`vite-plugin-pwa`, configured in `client/vite.config.js`):
+  - The manifest is "Krikbuzz Live", standalone, with 192 and 512 px icons and a maskable icon.
+    `node client/scripts/make-icons.mjs` draws them with no image library.
+  - A Workbox service worker precaches the built app shell. Any page route opens `index.html`
+    offline; `/api` and `/ws` never get the shell.
+  - Public GET calls (`/api/matches`, and `balls`, `leaderboard`, `summaries` of a match) are
+    cached network-first, with a 4 s timeout, on any origin, because the API lives on Render.
+    `/api/me`, chat and every POST are never cached.
+  - The live feed comes over a WebSocket, which no service worker can cache. So the match page
+    saves the latest scorecard (the match plus its last 60 balls) to `localStorage` on every
+    update (`src/offline/scorecardCache.js`).
+  - With no network, or while the server can't be reached, the page shows that saved scorecard
+    with an **"Offline, last updated 14:32"** banner and an Offline pill. It goes live again by
+    itself when the connection is back.
+  - The service worker updates itself (`registerType: 'autoUpdate'`). Vercel serves `sw.js` and
+    the manifest with `Cache-Control: no-cache`, so a new deploy reaches fans on their next visit.
+  - The service worker only exists in a build. Try it with `npm run build -w client` and
+    `npm run preview -w client`, not with `npm run dev`.
+- **Wicket alerts** (`src/notify/`):
+  - A **Wicket alerts** bell on the match page asks for notification permission on the first
+    click and remembers the choice.
+  - When a new wicket ball arrives while the tab is hidden, the page shows a notification such
+    as "Wicket! Harbour Hawks 12/2 (1.1 ov)", with the batter, bowler and match.
+  - Replayed balls after a reconnect never notify. A visible tab never notifies, because the
+    score is already on screen.
+  - Notifications go through the service worker registration when one controls the page (the
+    only way Android Chrome allows), and through `new Notification` otherwise. Each one is tagged
+    per ball, so two open tabs show one notification.
+  - When notifications are blocked, the bell becomes a line explaining how to allow them. Where
+    the Notification API is missing, it is hidden.
+  - Web Push (VAPID) is not built yet. Alerts need the tab to be open in the background, not
+    closed (see Decisions).
+- **Voice Ask** (`src/voice/speech.js`, used by the Ask tab):
+  - A 🎤 **Ask by voice** button (`aria-pressed` while listening) listens for one question, fills
+    the box, and asks it. A second press stops early and keeps what was heard.
+  - Microphone errors become plain messages: blocked, no speech, no microphone, offline. Typing
+    always still works.
+  - A **Read answers aloud** checkbox reads each new answer with speech synthesis. It is
+    remembered and is off by default.
+  - Leaving the tab stops the microphone and the reading.
+  - Where speech recognition is missing (Firefox, for example), the mic button is hidden and a
+    hint says to type. Where speech synthesis is missing, the checkbox is hidden.
+  - The recogniser uses the browser's language (`navigator.language`).
+
 ## Scripts (run from the repo root)
 
 | Script             | What it does                                        |
@@ -587,3 +637,19 @@ exact steps, every environment variable, the CORS/WSS setup and the keep-alive o
   - The card says whether the highlights were written by AI from the match stats or straight
     from the stats.
   - The API table now lists every match endpoint; before, it only had the auth ones.
+- **2026-12-22 — PWA, wicket alerts and voice.**
+  - New dev dependency `vite-plugin-pwa`, which you asked for. It writes the manifest and builds
+    the Workbox service worker. It pulls in `workbox-build` and `workbox-window` at build time
+    only; nothing new ships to the browser beyond the service worker.
+  - The service worker can't cache a WebSocket, so the "latest scorecard" is saved by the page in
+    `localStorage`. The service worker caches the shell and the public GET calls.
+  - The saved scorecard is shown when the browser is offline, when `/api/matches` can't be
+    reached, or when the socket keeps failing before the first message. Predict, Chat and Ask
+    stay visible; sending from them fails with their usual network error.
+  - Web Push with VAPID was optional ("if time permits") and is left out. It needs VAPID keys, a
+    push-subscriptions collection, a `web-push` dependency on the server and a push handler in a
+    custom service worker. Today's alerts work while the tab is open in the background, which
+    covers a fan following a match. Web Push is the follow-up for alerts with the tab closed.
+  - Voice uses the browser's language; the server's answer is in English either way.
+  - The icons are generated by a script (`client/scripts/make-icons.mjs`) instead of being drawn
+    by hand, so they can be remade if the design changes.
