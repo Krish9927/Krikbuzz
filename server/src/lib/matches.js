@@ -70,17 +70,22 @@ export async function ensureMatch({ id, title, teams, maxOvers = 20, squads = nu
   return match;
 }
 
-/** Starts the next cycle: fresh first innings, cycle + 1. lastSeq is kept. */
-export async function startNewCycle(matchId) {
+/**
+ * Starts the next cycle: fresh first innings, cycle + 1. lastSeq is kept. `maxOvers` changes the
+ * overs per innings from this cycle on (OVERS_PER_INNINGS for the demo); omitted, they stay.
+ */
+export async function startNewCycle(matchId, { maxOvers } = {}) {
   const match = await Match.findById(matchId);
   if (!match) throw new Error(`Match ${matchId} not found`);
+  const overs = maxOvers ?? match.maxOvers;
   const updated = await Match.findOneAndUpdate(
     { _id: matchId },
     {
       $set: {
         status: 'live',
         currentInnings: 0,
-        innings: freshInnings(match.teams, match.maxOvers),
+        maxOvers: overs,
+        innings: freshInnings(match.teams, overs),
         result: null,
         completedAt: null,
       },

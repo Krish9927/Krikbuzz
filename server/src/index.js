@@ -74,6 +74,7 @@ const sim = await bootDemo({
   intervalMs: config.ballIntervalMs,
   seed: config.simSeed,
   autostart: config.simAutostart,
+  maxOvers: config.oversPerInnings,
   redis,
   instanceId: config.instanceId,
   leader: { ttlMs: config.leaderTtlMs, renewMs: config.leaderRenewMs },

@@ -24,6 +24,14 @@ export function retentionConfig(env = process.env) {
   };
 }
 
+export const MAX_OVERS_PER_INNINGS = 50;
+
+/** OVERS_PER_INNINGS: a whole number from 1 to 50; anything else means the default, 20. */
+export function oversPerInnings(raw) {
+  const n = wholeNumber(raw, 20);
+  return n >= 1 && n <= MAX_OVERS_PER_INNINGS ? n : 20;
+}
+
 export function getConfig() {
   const config = {
     port: Number(process.env.PORT) || 4000,
@@ -33,6 +41,7 @@ export function getConfig() {
     adminEmail: process.env.ADMIN_EMAIL,
     adminPassword: process.env.ADMIN_PASSWORD,
     ballIntervalMs: Number(process.env.BALL_INTERVAL_MS) || 2000,
+    oversPerInnings: oversPerInnings(process.env.OVERS_PER_INNINGS),
     simSeed: process.env.SIM_SEED || 'demo',
     simAutostart: process.env.SIM_AUTOSTART !== 'false',
     groqApiKey: process.env.GROQ_API_KEY || undefined,

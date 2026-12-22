@@ -18,7 +18,13 @@ export const registerSimulator = (matchId, sim) => registry.set(matchId, sim);
  *
  * step() plays exactly one tick and is what tests call; start() schedules ticks with timers.
  */
-export function createSimulator({ matchId, intervalMs = 2000, seed = matchId, pauseMs = 10_000 }) {
+export function createSimulator({
+  matchId,
+  intervalMs = 2000,
+  seed = matchId,
+  pauseMs = 10_000,
+  maxOvers, // overs per innings for each new cycle; undefined keeps the match's
+}) {
   let rng = null;
   let timer = null;
   let running = false;
@@ -46,7 +52,7 @@ export function createSimulator({ matchId, intervalMs = 2000, seed = matchId, pa
     if (match.status === 'completed') {
       const waited = Date.now() - new Date(match.completedAt).getTime();
       if (waited < pauseMs) return { type: 'paused', remainingMs: pauseMs - waited };
-      await startNewCycle(matchId);
+      await startNewCycle(matchId, { maxOvers });
       return { type: 'cycle' };
     }
     const outcome = pickOutcome(rng.next());
@@ -100,7 +106,7 @@ export function createSimulator({ matchId, intervalMs = 2000, seed = matchId, pa
     async reset() {
       clearTimeout(timer);
       await busy;
-      await startNewCycle(matchId);
+      await startNewCycle(matchId, { maxOvers });
       if (running) schedule(interval);
       return sim.status();
     },

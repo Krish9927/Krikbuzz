@@ -163,3 +163,33 @@ describe('simulator', () => {
     expect(again.status()).toMatchObject({ running: true, intervalMs: 500 });
   });
 });
+
+describe('OVERS_PER_INNINGS', () => {
+  it('parses 1 to 50, anything else is the default 20', async () => {
+    const { oversPerInnings } = await import('../src/config.js');
+    expect(oversPerInnings('5')).toBe(5);
+    expect(oversPerInnings('50')).toBe(50);
+    for (const raw of [undefined, '', '0', '51', '2.5', 'ten', '-3']) {
+      expect(oversPerInnings(raw)).toBe(20);
+    }
+  });
+
+  it('creates the demo match with it, and changes an existing match from its next cycle', async () => {
+    const { bootDemo, DEMO_MATCH } = await import('../src/sim/demo.js');
+    await bootDemo({ intervalMs: 1000, seed: 'x', autostart: false, maxOvers: 5 });
+    let demo = await Match.findById(DEMO_MATCH.id).lean();
+    expect(demo.maxOvers).toBe(5);
+    expect(demo.innings[0].state.maxOvers).toBe(5);
+    await disposeAllSimulators();
+
+    // A restart with another value leaves the live cycle alone...
+    const sim = await bootDemo({ intervalMs: 1000, seed: 'x', autostart: false, maxOvers: 2 });
+    demo = await Match.findById(DEMO_MATCH.id).lean();
+    expect(demo.maxOvers).toBe(5);
+    // ...and the next cycle uses it.
+    await sim.reset();
+    demo = await Match.findById(DEMO_MATCH.id).lean();
+    expect(demo).toMatchObject({ cycle: 2, maxOvers: 2 });
+    expect(demo.innings[0].state.maxOvers).toBe(2);
+  });
+});
