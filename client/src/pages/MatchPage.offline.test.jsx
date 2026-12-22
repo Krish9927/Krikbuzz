@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MatchPage } from './MatchPage.jsx';
 import { renderAt } from '../test/renderApp.jsx';
 import { mockFetch } from '../test/fetchMock.js';
@@ -101,5 +102,21 @@ describe('MatchPage offline', () => {
     await vi.waitFor(() => expect(MockWebSocket.last).toBeDefined());
     MockWebSocket.last.serverSend({ type: 'hello', matchId: 'demo', match });
     expect(await screen.findByRole('heading', { name: match.title })).toBeInTheDocument();
+  });
+
+  it('offers wicket alerts when the browser supports notifications', async () => {
+    const N = vi.fn();
+    N.permission = 'default';
+    N.requestPermission = vi.fn(async () => 'granted');
+    vi.stubGlobal('Notification', N);
+    const match = summary({ lastSeq: 0 });
+    mockFetch(routes({ 'GET /api/matches': () => [200, { matches: [match] }] }));
+    open();
+    await vi.waitFor(() => expect(MockWebSocket.last).toBeDefined());
+    MockWebSocket.last.serverSend({ type: 'hello', matchId: 'demo', match });
+    const bell = await screen.findByRole('button', { name: /Wicket alerts off/ });
+    await userEvent.click(bell);
+    expect(N.requestPermission).toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: /Wicket alerts on/ })).toBeInTheDocument();
   });
 });

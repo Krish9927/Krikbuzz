@@ -17,6 +17,8 @@ import { nextOverToPredict, overInProgress } from '../match/score.js';
 import { loadScorecard, saveScorecard } from '../offline/scorecardCache.js';
 import { useOnlineStatus } from '../offline/useOnlineStatus.js';
 import { OfflineBanner } from '../offline/OfflineBanner.jsx';
+import { useWicketAlerts } from '../notify/useWicketAlerts.js';
+import { WicketAlertToggle } from '../notify/WicketAlertToggle.jsx';
 
 /** How many recent balls to load when opening a match. */
 const HISTORY = 60;
@@ -57,10 +59,14 @@ export function MatchPage() {
   }, [loadError]);
 
   const activity = useMatchActivity(id, token);
+  const alerts = useWicketAlerts();
   const online = useOnlineStatus();
   const feed = useMatchSocket(since === null ? null : id, {
     initialSince: since ?? 0,
-    onMessage: activity.onMessage,
+    onMessage: (msg) => {
+      activity.onMessage(msg);
+      alerts.onMessage(msg);
+    },
   });
 
   // Keep the latest scorecard on this device, so the page can open without a network.
@@ -146,6 +152,11 @@ export function MatchPage() {
           notices={
             <>
               {(showSaved || !online) && <OfflineBanner savedAt={saved?.savedAt} />}
+              <WicketAlertToggle
+                permission={alerts.permission}
+                enabled={alerts.enabled}
+                onToggle={alerts.toggle}
+              />
               <ResultToast toast={activity.toast} onDismiss={activity.dismissToast} />
               {user?.role === 'admin' && <SimulatorControls matchId={id} token={token} />}
             </>
