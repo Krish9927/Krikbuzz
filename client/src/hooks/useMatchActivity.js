@@ -22,7 +22,16 @@ const emptyActivity = (key) => ({
   chatError: null,
   picks: {}, // overKey -> { bucket, status: 'saved' | 'locked' | 'duplicate' }
   toast: null, // result of a scored over I predicted
+  summaries: [], // innings summaries of the current cycle, innings 1 first
 });
+
+/** Adds or replaces a summary (one per cycle + innings); drops other cycles' summaries. */
+function mergeSummaries(current, incoming) {
+  const cycle = Math.max(...incoming.map((s) => s.cycle), ...current.map((s) => s.cycle));
+  const byInnings = new Map(current.filter((s) => s.cycle === cycle).map((s) => [s.innings, s]));
+  for (const s of incoming) if (s.cycle === cycle) byInnings.set(s.innings, s);
+  return [...byInnings.values()].sort((a, b) => a.innings - b.innings);
+}
 
 /**
  * Everything on the match page besides the ball feed: leaderboard, chat and my predictions.
@@ -66,12 +75,27 @@ export function useMatchActivity(matchId, token) {
       .catch((err) => update((s) => ({ ...s, chatError: err.message })));
   }, [matchId, update]);
 
+  const loadSummaries = useCallback(() => {
+    api(`/api/matches/${matchId}/summaries`)
+      // The server's list is the current cycle's (a summary is stored before it is broadcast),
+      // so it replaces ours.
+      .then(({ summaries }) => update((s) => ({ ...s, summaries })))
+      .catch(() => {}); // optional extra: the match page works without it
+  }, [matchId, update]);
+
   const onMessage = useCallback(
     (msg) => {
       switch (msg.type) {
         case 'live':
           loadBoard();
           loadChat();
+          loadSummaries();
+          break;
+        case 'innings_summary':
+          update((s) => ({ ...s, summaries: mergeSummaries(s.summaries, [msg.summary]) }));
+          break;
+        case 'cycle':
+          update((s) => ({ ...s, summaries: [] })); // a new match: last cycle's cards go
           break;
         case 'chat':
           update((s) => ({ ...s, chat: mergeChat(s.chat ?? [], [msg.message]) }));
@@ -99,7 +123,7 @@ export function useMatchActivity(matchId, token) {
           break;
       }
     },
-    [loadBoard, loadChat, update],
+    [loadBoard, loadChat, loadSummaries, update],
   );
 
   /** Posts a chat message; throws ApiError (429, 422, 400, 401...) for the composer to show. */
@@ -150,6 +174,7 @@ export function useMatchActivity(matchId, token) {
     picks: current.picks,
     predict,
     toast: current.toast,
+    summaries: current.summaries,
     dismissToast,
     onMessage,
   };

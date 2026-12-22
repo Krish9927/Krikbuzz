@@ -25,12 +25,21 @@ or check directly: `curl http://localhost:4000/api/health` → `{"status":"ok"}`
 
 Errors always look like `{ "error": { "code": "...", "message": "...", "details"?: [...] } }`.
 
-| Method | Path               | Auth   | Success                | Errors   |
-| ------ | ------------------ | ------ | ---------------------- | -------- |
-| GET    | `/api/health`      | -      | `200 { status: "ok" }` |          |
-| POST   | `/api/auth/signup` | -      | `201 { token, user }`  | 400, 409 |
-| POST   | `/api/auth/login`  | -      | `200 { token, user }`  | 400, 401 |
-| GET    | `/api/me`          | Bearer | `200 { user }`         | 401      |
+| Method | Path                             | Auth           | Success                   | Errors                  |
+| ------ | -------------------------------- | -------------- | ------------------------- | ----------------------- |
+| GET    | `/api/health`                    | -              | `200 { status: "ok" }`    |                         |
+| POST   | `/api/auth/signup`               | -              | `201 { token, user }`     | 400, 409                |
+| POST   | `/api/auth/login`                | -              | `200 { token, user }`     | 400, 401                |
+| GET    | `/api/me`                        | Bearer         | `200 { user }`            | 401                     |
+| GET    | `/api/matches`                   | -              | `200 { matches }`         |                         |
+| GET    | `/api/matches/:id/balls?since=N` | -              | `200 { balls }`           | 404                     |
+| POST   | `/api/matches/:id/predictions`   | Bearer         | `201 { prediction }`      | 400, 401, 404, 409      |
+| GET    | `/api/matches/:id/leaderboard`   | -              | `200 { leaderboard }`     | 404                     |
+| POST   | `/api/matches/:id/chat`          | Bearer         | `201 { message }`         | 400, 401, 404, 422, 429 |
+| GET    | `/api/matches/:id/chat?limit=N`  | -              | `200 { messages }`        | 404                     |
+| POST   | `/api/matches/:id/ask`           | Bearer         | `200 { answer, refused }` | 400, 401, 404, 429      |
+| GET    | `/api/matches/:id/summaries`     | -              | `200 { summaries }`       | 404                     |
+| POST   | `/api/matches/:id/simulate`      | Bearer (admin) | `200 { simulator }`       | 400, 401, 403, 404      |
 
 `user` is `{ id, name, email, role }`, with `role` either `fan` or `admin`. Signup body:
 `{ name?, email, password }` (password 8–100 characters). Login body: `{ email, password }`.
@@ -82,14 +91,18 @@ Simulate body: `{ "action": "start" | "stop" | "reset" }` or
 
 Connect to `ws://<host>/ws?matchId=<id>&since=<lastSeqYouHave>[&token=<jwt>]`. Messages are JSON:
 
-| `type`  | When                                   | Fields                              |
-| ------- | -------------------------------------- | ----------------------------------- |
-| `hello` | first message                          | `matchId, since, match, serverTs`   |
-| `ball`  | catch-up, oldest first                 | `ball, replay: true, serverTs`      |
-| `live`  | catch-up done                          | `lastSeq, source: "buffer" \| "db"` |
-| `ball`  | each live ball                         | `ball, match, serverTs`             |
-| `cycle` | the match restarted                    | `match`                             |
-| `error` | just before a 4400 / 4401 / 4404 close | `code, message`                     |
+| `type`            | When                                   | Fields                              |
+| ----------------- | -------------------------------------- | ----------------------------------- |
+| `hello`           | first message                          | `matchId, since, match, serverTs`   |
+| `ball`            | catch-up, oldest first                 | `ball, replay: true, serverTs`      |
+| `live`            | catch-up done                          | `lastSeq, source: "buffer" \| "db"` |
+| `ball`            | each live ball                         | `ball, match, serverTs`             |
+| `cycle`           | the match restarted                    | `match`                             |
+| `commentary`      | a line for an earlier ball             | `matchId, seq, commentary`          |
+| `chat`            | a new chat message                     | `message`                           |
+| `leaderboard`     | an over was scored                     | `over, leaderboard`                 |
+| `innings_summary` | an innings ended                       | `matchId, summary`                  |
+| `error`           | just before a 4400 / 4401 / 4404 close | `code, message`                     |
 
 On reconnect, pass the last `seq` you received as `since`. You get every later ball exactly once,
 in order: all catch-up balls first, then live ones.
@@ -156,6 +169,30 @@ extrasRuns, wicket, scoreAfter`. It has no team names, players, other balls, cha
   a `commentary` WebSocket event. So `/balls` and catch-up include it too.
 - A test hangs the LLM for 10 s and checks that every ball still reaches a WebSocket client within
   500 ms. The commentary arrives later, as templates.
+
+**Innings summary** (`server/src/lib/inningsFacts.js`, `server/src/ai/summary.js`,
+`server/src/lib/summaries.js`):
+
+- **Facts:** when an innings' last ball is ingested, `buildInningsFacts` collects that innings
+  from MongoDB:
+  - the total (runs, wickets, overs, run rate, extras), plus the target and result when chasing
+  - top scorer, best bowler, fours and sixes
+  - fall of wickets (wicket number, score, overs, batter)
+  - the best over (most runs, earliest on a tie)
+- **LLM:** it is asked for exactly 3 highlights, one per line, using only `{ facts }`. Bullets and
+  numbering are stripped. The set is rejected unless there are exactly 3, each at most 160
+  characters, with no `CANNOT_ANSWER`, and every number appears in the facts (the Ask check).
+- **Fallback:** if the LLM fails, is slower than `SUMMARY_TIMEOUT_MS` (default 8000), or is
+  rejected, a template writes all 3 from the facts: the total, the top scorer (or boundaries),
+  and the best bowler (or best over). The two are never mixed.
+- **Storage:** stored in `summaries`, unique per match, cycle and innings, so a retry or a second
+  instance can't create or broadcast it twice. Each summary is `{ id, matchId, cycle, innings,
+battingTeam, runs, wickets, overs, highlights, source: "llm" | "template", createdAt }`.
+- **Delivery:** it runs in the background after the ball is published, so it never delays the
+  feed. It is broadcast as `innings_summary`, and `GET /api/matches/:id/summaries` returns the
+  current cycle's summaries.
+- **Client:** shows a card per innings under "This over", latest first. The cards reload on every
+  `live`, update on `innings_summary`, and clear on `cycle`.
 
 ## Live feed internals
 
@@ -540,3 +577,13 @@ exact steps, every environment variable, the CORS/WSS setup and the keep-alive o
   - Booting two instances at once could create the seeded admin twice. The loser now ignores the
     duplicate-key error instead of crashing.
   - Redis tests skip locally without a Redis and are required in CI.
+- **2026-12-22 — Innings summary.**
+  - Only numbers are validated, as in Ask. A name the LLM invents isn't caught. The facts
+    include every name the highlights should need.
+  - All or nothing: if any one of the 3 highlights fails, the whole set comes from the template,
+    so a card never mixes AI and template lines.
+  - `GET /summaries` returns the current cycle only, because the demo loops and older cycles'
+    innings would confuse the card.
+  - The card says whether the highlights were written by AI from the match stats or straight
+    from the stats.
+  - The API table now lists every match endpoint; before, it only had the auth ones.

@@ -758,3 +758,38 @@ h2 {
   color: var(--text);
   border: 1px solid var(--surface-2);
 }
+
+/* ---- Innings summary ------------------------------------------------------------------ */
+.innings-summaries {
+  display: grid;
+  gap: 0.75rem;
+}
+.innings-summary {
+  border-left: 4px solid var(--accent);
+}
+.innings-summary h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+.innings-summary-score {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-weight: 600;
+}
+.innings-summary-list {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.35rem;
+}
+.innings-summary-list li {
+  overflow-wrap: anywhere;
+}
+.innings-summary-source {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+}

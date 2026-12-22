@@ -16,6 +16,7 @@ import { createRedisLeaderboard } from './redis/leaderboard.js';
 import { setLeaderboardStore } from './lib/predictions.js';
 import { chatLimiter } from './lib/chat.js';
 import { askLimiter } from './routes/matches.js';
+import { setSummaryTimeout } from './lib/summaries.js';
 import { createCommentaryQueue, setCommentaryQueue } from './ai/commentary.js';
 
 // Load the repo-root .env when present (Node 20.12+ built-in, no dotenv needed).
@@ -46,6 +47,7 @@ console.log(
     : 'LLM: no API key set, using the local chat filter and commentary templates',
 );
 setCommentaryQueue(createCommentaryQueue());
+setSummaryTimeout(config.summaryTimeoutMs);
 
 let redis = null;
 if (config.redisUrl) {

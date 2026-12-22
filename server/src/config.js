@@ -18,6 +18,7 @@ export function getConfig() {
     geminiModel: process.env.GEMINI_MODEL || undefined,
     llmTimeoutMs: Number(process.env.LLM_TIMEOUT_MS) || 2000,
     askTimeoutMs: Number(process.env.ASK_TIMEOUT_MS) || 5000,
+    summaryTimeoutMs: Number(process.env.SUMMARY_TIMEOUT_MS) || 8000,
     llmModerationTimeoutMs: Number(process.env.LLM_MODERATION_TIMEOUT_MS) || 1500,
     corsOrigins: process.env.CORS_ORIGINS || '',
     keepAliveUrl: process.env.KEEPALIVE_URL || undefined,

@@ -12,6 +12,7 @@ import { LeaderboardPanel } from '../match/LeaderboardPanel.jsx';
 import { ChatPanel } from '../match/ChatPanel.jsx';
 import { AskPanel } from '../match/AskPanel.jsx';
 import { SimulatorControls } from '../match/SimulatorControls.jsx';
+import { InningsSummaries } from '../match/InningsSummaryCard.jsx';
 import { nextOverToPredict, overInProgress } from '../match/score.js';
 
 /** How many recent balls to load when opening a match. */
@@ -112,6 +113,7 @@ export function MatchPage() {
             </>
           }
           aside={<Tabs label="Match" tabs={tabs} selected={tab} onSelect={setTab} />}
+          below={<InningsSummaries summaries={activity.summaries} />}
         />
       )}
     </main>
