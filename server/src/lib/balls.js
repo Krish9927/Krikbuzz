@@ -13,7 +13,7 @@ export function parseSince(raw) {
  * (seq) are both served by the { matchId: 1, seq: 1 } index: no collection scan, no in-memory sort.
  */
 export function ballsSince(matchId, since) {
-  return Ball.find({ matchId, seq: { $gt: since } }, { _id: 0, __v: 0 })
+  return Ball.find({ matchId, seq: { $gt: since } }, { _id: 0, __v: 0, finishedAt: 0 })
     .sort({ seq: 1 })
     .limit(BALLS_LIMIT)
     .lean();
@@ -32,7 +32,7 @@ export async function allBallsSince(matchId, since) {
 
 /** Balls with after < seq < before, ascending (used to fill a gap). */
 export function ballsBetween(matchId, after, before) {
-  return Ball.find({ matchId, seq: { $gt: after, $lt: before } }, { _id: 0, __v: 0 })
+  return Ball.find({ matchId, seq: { $gt: after, $lt: before } }, { _id: 0, __v: 0, finishedAt: 0 })
     .sort({ seq: 1 })
     .lean();
 }
