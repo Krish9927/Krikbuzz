@@ -63,6 +63,39 @@ export function thisOver(match, balls) {
   );
 }
 
+/** True when the over's last legal ball has been bowled. */
+export const overComplete = (balls) => {
+  const last = balls.at(-1);
+  return Boolean(last?.isLegal && last.ballInOver === 6);
+};
+
+/**
+ * Overs of the innings in progress, newest first: [{ over, balls, runs, bowler, complete }].
+ * `extra` holds older balls fetched on demand; duplicates (same seq) are dropped.
+ */
+export function recentOvers(match, balls, extra = []) {
+  const latest = latestBallOfInnings(match, balls);
+  if (!latest) return [];
+  const bySeq = new Map();
+  for (const b of [...extra, ...balls]) {
+    if (b.cycle === latest.cycle && b.innings === latest.innings) bySeq.set(b.seq, b);
+  }
+  const groups = new Map();
+  for (const b of [...bySeq.values()].sort((x, y) => x.seq - y.seq)) {
+    if (!groups.has(b.over)) groups.set(b.over, []);
+    groups.get(b.over).push(b);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => b - a)
+    .map(([over, list]) => ({
+      over,
+      balls: list,
+      runs: list.reduce((sum, b) => sum + b.runs, 0),
+      bowler: list.at(-1).bowler ?? null,
+      complete: overComplete(list),
+    }));
+}
+
 /** A short chip for one delivery: { text, kind, label } (label is for screen readers). */
 export function ballChip(ball) {
   if (ball.wicket) return { text: 'W', kind: 'wicket', label: 'Wicket' };
