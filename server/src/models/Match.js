@@ -8,6 +8,8 @@ const inningsSchema = new mongoose.Schema(
     // Squad indexes of striker, non-striker and next batter (see lib/players.js). Null when the
     // match has no squads.
     lineup: { type: mongoose.Schema.Types.Mixed, default: null },
+    // Batting and bowling figures: { batters: { [name]: {...} }, bowlers: { [name]: {...} } }.
+    stats: { type: mongoose.Schema.Types.Mixed, default: null },
   },
   { _id: false },
 );
@@ -19,6 +21,10 @@ const matchSchema = new mongoose.Schema(
     teams: { type: [String], required: true }, // [batting first, batting second]
     // Optional: { [team]: [11 player names in batting order] }. Enables batter/bowler on balls.
     squads: { type: mongoose.Schema.Types.Mixed, default: null },
+    // Optional: { [team]: { captain, viceCaptain, players: { [name]: skills } } } (sim/profiles.js).
+    profiles: { type: mongoose.Schema.Types.Mixed, default: null },
+    // Weather and pitch of the current cycle (sim/conditions.js).
+    conditions: { type: mongoose.Schema.Types.Mixed, default: null },
     maxOvers: { type: Number, default: 20 },
     status: { type: String, enum: ['live', 'completed'], default: 'live' },
     cycle: { type: Number, default: 1 }, // bumped each time the match restarts

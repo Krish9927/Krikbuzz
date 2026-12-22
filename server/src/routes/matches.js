@@ -20,6 +20,7 @@ import { askMatch, REFUSAL } from '../ai/ask.js';
 import { createRateLimiter } from '../lib/rateLimit.js';
 import { listSummaries } from '../lib/summaries.js';
 import { listArchives } from '../lib/archive.js';
+import { getSquadView } from '../lib/squad.js';
 
 const simulateSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start') }),
@@ -148,6 +149,13 @@ matchesRouter.get('/:id/summaries', async (req, res) => {
   const match = await Match.findById(req.params.id).select('cycle').lean();
   if (!match) return sendError(res, 404, 'NOT_FOUND', 'Match not found');
   res.json({ summaries: await listSummaries(req.params.id, match.cycle) });
+});
+
+/** Squads with star ratings and live figures, the conditions and the next ball's matchup. */
+matchesRouter.get('/:id/squad', async (req, res) => {
+  const view = await getSquadView(req.params.id);
+  if (!view) return sendError(res, 404, 'NOT_FOUND', 'Match not found');
+  res.json(view);
 });
 
 /** Finished cycles of the match ("previous matches"), newest first. */

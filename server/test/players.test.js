@@ -96,11 +96,14 @@ describe('ingest with squads', () => {
     expect(balls.every((b) => b.bowler === 'b7')).toBe(true);
     // End of over: ends change, so a1 faces the new bowler.
     expect(next).toMatchObject({ batter: 'a1', bowler: 'b8' });
-    // a1 (index 0) on strike, a3 (index 2) at the other end, a4 (index 3) in next.
+    // a1 (index 0) on strike, a3 (index 2) at the other end, a4 (index 3) in next; b8 is
+    // bowling over 2 (index 1).
     expect((await Match.findById('p')).innings[0].lineup).toEqual({
       striker: 0,
       nonStriker: 2,
       next: 3,
+      bowler: 'b8',
+      bowlerOver: 1,
     });
   });
 

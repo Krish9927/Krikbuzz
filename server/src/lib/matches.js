@@ -2,6 +2,8 @@ import { Match } from '../models/Match.js';
 import { createInnings, oversString } from './scoring.js';
 import { getHub } from '../realtime/hub.js';
 import { rebuildLeaderboard } from './predictions.js';
+import { DEMO_PROFILES } from '../sim/profiles.js';
+import { rollConditions } from '../sim/conditions.js';
 
 /** The demo match the simulator plays. GET /api/matches always includes it. */
 export const DEMO_MATCH = {
@@ -38,6 +40,7 @@ export const DEMO_MATCH = {
       'Lakshay Torr',
     ],
   },
+  profiles: DEMO_PROFILES,
 };
 
 function freshInnings(teams, maxOvers) {
@@ -45,7 +48,14 @@ function freshInnings(teams, maxOvers) {
 }
 
 /** Creates the match if it does not exist. Returns the stored match. */
-export async function ensureMatch({ id, title, teams, maxOvers = 20, squads = null }) {
+export async function ensureMatch({
+  id,
+  title,
+  teams,
+  maxOvers = 20,
+  squads = null,
+  profiles = null,
+}) {
   const match = await Match.findOneAndUpdate(
     { _id: id },
     {
@@ -54,12 +64,28 @@ export async function ensureMatch({ id, title, teams, maxOvers = 20, squads = nu
         teams,
         maxOvers,
         squads,
+        profiles,
+        conditions: profiles ? rollConditions(id, 1) : null,
         innings: freshInnings(teams, maxOvers),
       },
     },
     { upsert: true, returnDocument: 'after' },
   );
   // Matches stored before squads existed get them now; nothing else is touched.
+  // Same for player skills and conditions, added later still.
+  if (profiles && !match.profiles) {
+    return Match.findOneAndUpdate(
+      { _id: id, profiles: null },
+      {
+        $set: {
+          profiles,
+          conditions: rollConditions(id, match.cycle),
+          ...(squads && !match.squads ? { squads } : {}),
+        },
+      },
+      { returnDocument: 'after' },
+    ).then((m) => m ?? Match.findById(id));
+  }
   if (squads && !match.squads) {
     return Match.findOneAndUpdate(
       { _id: id, squads: null },
@@ -83,6 +109,7 @@ export async function startNewCycle(matchId) {
         innings: freshInnings(match.teams, match.maxOvers),
         result: null,
         completedAt: null,
+        conditions: match.profiles ? rollConditions(matchId, match.cycle + 1) : null,
       },
       $inc: { cycle: 1 },
     },

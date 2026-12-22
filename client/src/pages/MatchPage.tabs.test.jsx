@@ -57,10 +57,12 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('MatchPage tabs', () => {
-  it('has Commentary, Predict, Board, Chat and Ask tabs, Commentary first', async () => {
+  it('has Commentary, Conditions, Squad, Predict, Board, Chat and Ask tabs, Commentary first', async () => {
     await openMatch();
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
       'Commentary',
+      'Conditions',
+      'Squad',
       'Predict',
       'Board',
       'Chat',
@@ -284,5 +286,142 @@ describe('Admin simulator control', () => {
     expect(confirm).toHaveBeenCalled();
     expect(fetch.mock.calls.filter(([url]) => url.endsWith('/simulate'))).toHaveLength(2);
     confirm.mockRestore();
+  });
+});
+
+const player = (name, extra = {}) => ({
+  name,
+  order: 1,
+  role: 'Batter',
+  bat: 4,
+  bowl: 0,
+  intent: 3,
+  bowlType: null,
+  death: false,
+  captain: false,
+  viceCaptain: false,
+  batting: null,
+  bowling: null,
+  onStrike: false,
+  nonStriker: false,
+  bowlingNow: false,
+  ...extra,
+});
+const squadView = {
+  matchId: 'demo',
+  cycle: 1,
+  lastSeq: 0,
+  hasSkills: true,
+  conditions: {
+    weather: 'overcast',
+    pitch: 'dry',
+    weatherLabel: 'Overcast',
+    weatherNote: 'Cloud cover helps fast and medium bowlers swing it.',
+    pitchLabel: 'Dry and turning',
+    pitchNote: 'Cracks open up and spinners get grip.',
+    favours: ['fast', 'medium', 'spin'],
+  },
+  teams: [
+    {
+      team: 'Harbour Hawks',
+      captain: 'Tejas Rook',
+      viceCaptain: 'Varun Keel',
+      players: [
+        player('Tejas Rook', {
+          captain: true,
+          bat: 5,
+          onStrike: true,
+          batting: {
+            runs: 31,
+            balls: 22,
+            fours: 3,
+            sixes: 1,
+            out: false,
+            settled: 'set',
+            hot: false,
+          },
+        }),
+        player('Varun Keel', { viceCaptain: true, role: 'All-rounder', bowl: 4, bowlType: 'spin' }),
+      ],
+    },
+    {
+      team: 'Desert Falcons',
+      captain: 'Dev Marlow',
+      viceCaptain: 'Kunal Drift',
+      players: [
+        player('Lakshay Torr', {
+          role: 'Bowler',
+          bat: 1,
+          bowl: 5,
+          bowlType: 'fast',
+          death: true,
+          bowlingNow: true,
+          bowling: { balls: 9, runs: 7, wickets: 2, spell: 'on a roll' },
+        }),
+      ],
+    },
+  ],
+  matchup: {
+    over: 18,
+    phase: 'death',
+    batter: { name: 'Tejas Rook', settled: 'set', hot: false },
+    bowler: { name: 'Lakshay Torr', bowlType: 'fast', spell: 'on a roll' },
+    factors: [
+      { label: 'Death overs: everyone swings', side: 'bat' },
+      { label: 'Set batter at the death: hits more runs', side: 'bat' },
+      { label: 'Death-overs specialist: yorkers', side: 'bowl' },
+    ],
+    chances: { boundary: 21.4, wicket: 5.1, dot: 25 },
+  },
+};
+
+describe('MatchPage squad and conditions tabs', () => {
+  it('loads the squad only when its tab opens and shows stars, C and VC, and live figures', async () => {
+    const squad = vi.fn(() => [200, squadView]);
+    await openMatch({ routes: { 'GET /api/matches/demo/squad': squad } });
+    expect(squad).not.toHaveBeenCalled();
+
+    await openTab('Squad');
+    const p = panel('Squad');
+    expect(await within(p).findByText('Tejas Rook')).toBeInTheDocument();
+    expect(within(p).getByTitle('Captain')).toHaveTextContent('C');
+    expect(within(p).getByTitle('Vice-captain')).toHaveTextContent('VC');
+    expect(within(p).getByRole('img', { name: 'Batting: 5 out of 5' })).toBeInTheDocument();
+    expect(within(p).getByText('31* (22) · 3×4 1×6')).toBeInTheDocument();
+    expect(within(p).getByText('On strike')).toBeInTheDocument();
+    expect(within(p).getByText('Set')).toBeInTheDocument();
+
+    await userEvent.click(within(p).getByRole('button', { name: 'Desert Falcons' }));
+    expect(within(p).getByText('Lakshay Torr')).toBeInTheDocument();
+    expect(within(p).getByText(/Fast · Death specialist/)).toBeInTheDocument();
+    expect(within(p).getByText('2/7 (1.3 ov)')).toBeInTheDocument();
+    expect(within(p).getByText('On a roll')).toBeInTheDocument();
+  });
+
+  it('shows weather, pitch, the matchup chances and the reasons behind them', async () => {
+    await openMatch({ routes: { 'GET /api/matches/demo/squad': () => [200, squadView] } });
+    await openTab('Conditions');
+    const p = panel('Conditions');
+    expect(await within(p).findByText('Overcast')).toBeInTheDocument();
+    expect(within(p).getByText('Dry and turning')).toBeInTheDocument();
+    expect(within(p).getByText('Fast bowlers, Medium pacers, Spinners')).toBeInTheDocument();
+    expect(within(p).getByText('Over 18 · Death overs')).toBeInTheDocument();
+    expect(within(p).getByText('21.4%')).toBeInTheDocument();
+    expect(within(p).getByText('Set batter at the death: hits more runs')).toBeInTheDocument();
+  });
+
+  it('offers a retry when the squad cannot load', async () => {
+    let fail = true;
+    await openMatch({
+      routes: {
+        'GET /api/matches/demo/squad': () =>
+          fail ? [500, { error: { code: 'INTERNAL', message: 'Boom' } }] : [200, squadView],
+      },
+    });
+    await openTab('Squad');
+    expect(await within(panel('Squad')).findByRole('alert')).toHaveTextContent('Boom');
+    fail = false;
+    await userEvent.click(within(panel('Squad')).getByRole('button', { name: 'Retry' }));
+    expect(await within(panel('Squad')).findByText('Tejas Rook')).toBeInTheDocument();
   });
 });

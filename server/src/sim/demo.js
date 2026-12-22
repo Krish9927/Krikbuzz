@@ -10,9 +10,17 @@ export { DEMO_MATCH };
  * With `redis`, the simulator only runs on the instance holding the leader lock; the new leader
  * first rebuilds the Redis leaderboard from MongoDB.
  */
-export async function bootDemo({ intervalMs, seed, autostart, redis, instanceId, leader = {} }) {
+export async function bootDemo({
+  intervalMs,
+  overBreakMs,
+  seed,
+  autostart,
+  redis,
+  instanceId,
+  leader = {},
+}) {
   await ensureMatch(DEMO_MATCH);
-  const sim = createSimulator({ matchId: DEMO_MATCH.id, intervalMs, seed });
+  const sim = createSimulator({ matchId: DEMO_MATCH.id, intervalMs, overBreakMs, seed });
   if (!redis) {
     if (autostart) await sim.resume();
     return sim;

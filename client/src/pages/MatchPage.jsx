@@ -11,6 +11,9 @@ import { PredictPanel, ResultToast } from '../match/PredictPanel.jsx';
 import { LeaderboardPanel } from '../match/LeaderboardPanel.jsx';
 import { ChatPanel } from '../match/ChatPanel.jsx';
 import { AskPanel } from '../match/AskPanel.jsx';
+import { SquadPanel } from '../match/SquadPanel.jsx';
+import { ConditionsPanel } from '../match/ConditionsPanel.jsx';
+import { useSquad } from '../hooks/useSquad.js';
 import { SimulatorControls } from '../match/SimulatorControls.jsx';
 import { InningsSummaries } from '../match/InningsSummaryCard.jsx';
 import { PreviousMatches } from '../match/PreviousMatches.jsx';
@@ -70,6 +73,9 @@ export function MatchPage() {
     },
   });
 
+  // Squads and conditions load only while one of their tabs is open.
+  const squad = useSquad(id, feed.match?.lastSeq ?? null, tab === 'squad' || tab === 'conditions');
+
   // Keep the latest scorecard on this device, so the page can open without a network.
   useEffect(() => {
     if (feed.match) saveScorecard(id, { match: feed.match, balls: feed.balls });
@@ -95,6 +101,8 @@ export function MatchPage() {
 
   const tabs = shown && [
     { id: 'commentary', label: 'Commentary', panel: <BallFeed balls={shown.balls} /> },
+    { id: 'conditions', label: 'Conditions', panel: <ConditionsPanel squad={squad} /> },
+    { id: 'squad', label: 'Squad', panel: <SquadPanel squad={squad} /> },
     {
       id: 'predict',
       label: 'Predict',

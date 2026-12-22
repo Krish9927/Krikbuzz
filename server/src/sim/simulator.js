@@ -3,6 +3,8 @@ import { ingestBall } from '../lib/ingest.js';
 import { startNewCycle } from '../lib/matches.js';
 import { createRng, seedFrom } from './rng.js';
 import { pickOutcome } from './outcomes.js';
+import { ballContext, pickContextOutcome } from './model.js';
+import { hasProfiles } from './profiles.js';
 
 export const MIN_INTERVAL_MS = 100;
 export const MAX_INTERVAL_MS = 60_000;
@@ -17,8 +19,15 @@ export const registerSimulator = (matchId, sim) => registry.set(matchId, sim);
  * speed) is persisted, so a new simulator for the same match resumes where the last one was.
  *
  * step() plays exactly one tick and is what tests call; start() schedules ticks with timers.
+ * After the last ball of an over the next tick waits overBreakMs (if longer than the interval).
  */
-export function createSimulator({ matchId, intervalMs = 2000, seed = matchId, pauseMs = 10_000 }) {
+export function createSimulator({
+  matchId,
+  intervalMs = 2000,
+  seed = matchId,
+  pauseMs = 10_000,
+  overBreakMs = 0, // the app passes OVER_BREAK_MS (default 5000); tests run without breaks
+}) {
   let rng = null;
   let timer = null;
   let running = false;
@@ -49,7 +58,10 @@ export function createSimulator({ matchId, intervalMs = 2000, seed = matchId, pa
       await startNewCycle(matchId);
       return { type: 'cycle' };
     }
-    const outcome = pickOutcome(rng.next());
+    // With player skills the odds follow the match situation; without, the fixed T20 odds.
+    const outcome = hasProfiles(match)
+      ? pickContextOutcome(rng.next(), ballContext(match))
+      : pickOutcome(rng.next());
     await persist({ rngState: rng.state });
     const { ball, match: updated } = await ingestBall(matchId, outcome);
     return { type: 'ball', ball, status: updated.status };
@@ -63,7 +75,13 @@ export function createSimulator({ matchId, intervalMs = 2000, seed = matchId, pa
 
   function tick() {
     busy = step()
-      .then((r) => (r.type === 'paused' ? r.remainingMs : interval))
+      .then((r) => {
+        if (r.type === 'paused') return r.remainingMs;
+        if (r.type === 'ball' && r.status === 'live' && endsOver(r.ball)) {
+          return Math.max(interval, overBreakMs);
+        }
+        return interval;
+      })
       .catch((err) => {
         console.error(`[simulator ${matchId}]`, err.message);
         return interval;
@@ -124,6 +142,9 @@ export function createSimulator({ matchId, intervalMs = 2000, seed = matchId, pa
   registry.set(matchId, sim);
   return sim;
 }
+
+/** True for the 6th legal ball of an over: the drinks-length break before the next one. */
+export const endsOver = (ball) => ball.isLegal && ball.ballInOver === 6;
 
 /** Disposes every simulator (tests and shutdown). */
 export async function disposeAllSimulators() {

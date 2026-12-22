@@ -5,7 +5,8 @@ import { getHub } from '../realtime/hub.js';
 import { matchSummary } from './matches.js';
 import { finishesOver, scoreOver } from './predictions.js';
 import { getCommentaryQueue } from '../ai/commentary.js';
-import { initialLineup, nextLineup, bowlerFor } from './players.js';
+import { initialLineup, nextLineup } from './players.js';
+import { nextStats, upcomingBowler } from '../sim/model.js';
 import { scheduleInningsSummary } from './summaries.js';
 import { scheduleArchive } from './archive.js';
 
@@ -44,13 +45,18 @@ export async function ingestBall(matchId, outcome) {
     if (match.squads) {
       const lineup = current.lineup ?? initialLineup();
       const battingSquad = match.squads[current.battingTeam] ?? [];
-      const bowlingSquad = match.squads[current.bowlingTeam] ?? [];
       players = {
         batter: battingSquad[lineup.striker] ?? null,
-        bowler: bowlerFor(bowlingSquad, ball.over) ?? null,
+        // The plain rotation, or the captain's choice when the match has player skills.
+        bowler: upcomingBowler(match, current),
       };
       const overComplete = ball.isLegal && ball.ballInOver === 6;
-      update[`innings.${inningsIndex}.lineup`] = nextLineup(lineup, ball, { overComplete });
+      update[`innings.${inningsIndex}.lineup`] = {
+        ...nextLineup(lineup, ball, { overComplete }),
+        bowler: players.bowler,
+        bowlerOver: ball.over,
+      };
+      update[`innings.${inningsIndex}.stats`] = nextStats(current.stats, ball, players);
     }
 
     if (state.complete) Object.assign(update, nextPhase(match, inningsIndex, state));
