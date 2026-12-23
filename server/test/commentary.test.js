@@ -38,7 +38,10 @@ describe('prompt', () => {
 
     expect(system).toBe(COMMENTARY_SYSTEM_PROMPT);
     const facts = JSON.parse(prompt);
-    expect(Object.keys(facts).sort()).toEqual([...PROMPT_FIELDS].sort());
+    // `dismissal` is sent for wickets only.
+    expect(Object.keys(facts).sort()).toEqual(
+      PROMPT_FIELDS.filter((f) => f !== 'dismissal').sort(),
+    );
     expect(facts).toEqual({
       label: '0.1',
       innings: 1,

@@ -32,6 +32,7 @@ async function startInstance(id, { port, mongoUri, prefix }) {
       INSTANCE_ID: id,
       JWT_SECRET: 'cluster-test',
       BALL_INTERVAL_MS: '150',
+      PACE_BY_CLIPS: 'false', // balls every 150 ms, not one per animation
       OVER_BREAK_MS: '0', // no 5 s pause after each over in this timing test
       SIM_AUTOSTART: 'true',
       SIM_SEED: 'cluster',

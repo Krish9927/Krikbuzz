@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { useMatchSocket } from '../hooks/useMatchSocket.js';
+import { usePlayback } from '../hooks/usePlayback.js';
 import { useMatchActivity } from '../hooks/useMatchActivity.js';
 import { ErrorState, SkeletonList } from '../components/States.jsx';
 import { BallFeed, MatchCentre } from '../match/MatchCentre.jsx';
@@ -23,7 +24,7 @@ import { loadScorecard, saveScorecard } from '../offline/scorecardCache.js';
 import { useOnlineStatus } from '../offline/useOnlineStatus.js';
 import { OfflineBanner } from '../offline/OfflineBanner.jsx';
 import { useMatchAlerts } from '../notify/useMatchAlerts.js';
-import { AlertToast, MatchAlertSettings } from '../notify/MatchAlerts.jsx';
+import { MatchAlertSettings } from '../notify/MatchAlerts.jsx';
 
 /** How many recent balls to load when opening a match. */
 const HISTORY = 60;
@@ -66,12 +67,14 @@ export function MatchPage() {
   const activity = useMatchActivity(id, token);
   const alerts = useMatchAlerts();
   const online = useOnlineStatus();
+  // Each ball's result waits until its video has played: scoreboard, commentary, alerts, points.
+  const playback = usePlayback(id, (msg) => {
+    activity.onMessage(msg);
+    alerts.onMessage(msg);
+  });
   const feed = useMatchSocket(since === null ? null : id, {
     initialSince: since ?? 0,
-    onMessage: (msg) => {
-      activity.onMessage(msg);
-      alerts.onMessage(msg);
-    },
+    onMessage: playback.onMessage,
   });
 
   // Squads and conditions load only while one of their tabs is open.
@@ -90,7 +93,7 @@ export function MatchPage() {
     saved !== null &&
     (!online || Boolean(loadError?.network) || feed.status === 'reconnecting');
   const shown = feed.match
-    ? feed
+    ? playback.present(feed)
     : showSaved
       ? { status: 'offline', match: saved.match, balls: saved.balls, caughtUp: null }
       : null;
@@ -99,6 +102,9 @@ export function MatchPage() {
     setLoadError(null);
     setAttempt((n) => n + 1);
   };
+
+  // Predictions close when a ball is bowled, not when its video ends, so they follow the raw feed.
+  const bowled = feed.match ? feed : shown;
 
   const tabs = shown && [
     { id: 'commentary', label: 'Commentary', panel: <BallFeed balls={shown.balls} matchId={id} /> },
@@ -109,8 +115,8 @@ export function MatchPage() {
       label: 'Predict',
       panel: (
         <PredictPanel
-          next={nextOverToPredict(shown.match, shown.balls)}
-          inProgress={overInProgress(shown.match, shown.balls)}
+          next={nextOverToPredict(bowled.match, bowled.balls)}
+          inProgress={overInProgress(bowled.match, bowled.balls)}
           picks={activity.picks}
           onPredict={activity.predict}
           user={user}
@@ -147,9 +153,6 @@ export function MatchPage() {
 
   return (
     <main className="page page-wide">
-      <p className="back">
-        <Link to="/">← All matches</Link>
-      </p>
       {loadError && !showSaved ? (
         <ErrorState message={`Couldn't open the match. ${loadError.message}`} onRetry={retry} />
       ) : feed.status === 'error' ? (
@@ -159,6 +162,7 @@ export function MatchPage() {
       ) : (
         <MatchCentre
           feed={shown}
+          playback={playback}
           notices={
             <>
               {(showSaved || !online) && <OfflineBanner savedAt={saved?.savedAt} />}
@@ -171,7 +175,6 @@ export function MatchPage() {
                 onTest={alerts.sendTest}
                 testResult={alerts.testResult}
               />
-              <AlertToast toast={alerts.toast} onDismiss={alerts.dismissToast} />
               <ResultToast toast={activity.toast} onDismiss={activity.dismissToast} />
               {user?.role === 'admin' && <SimulatorControls matchId={id} token={token} />}
             </>

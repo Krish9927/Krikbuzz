@@ -1,0 +1,107 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CLIP_GRACE_MS, createPlayback, presentFeed } from './playback.js';
+
+const ball = (seq, ...types) => ({
+  type: 'ball',
+  ball: { seq },
+  match: { after: seq },
+  scenes: types.map((type) => ({ type, ms: 5000 })),
+});
+
+let hidden;
+let out;
+let view;
+let p;
+const got = () => out.map((m) => m.ball?.seq ?? m.type);
+const playing = () => view.scene?.type ?? null;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  hidden = false;
+  out = [];
+  p = createPlayback({
+    deliver: (m) => out.push(m),
+    onChange: (v) => (view = v),
+    isHidden: () => hidden,
+  });
+  p.receive({ type: 'hello', match: { after: 0 } });
+  out = [];
+});
+afterEach(() => vi.useRealTimers());
+
+describe('playback', () => {
+  it('holds a result until its clip ends, and the next ball until then too', () => {
+    p.receive(ball(1, 'four'));
+    p.receive(ball(2, 'dot'));
+    expect(playing()).toBe('four');
+    expect(got()).toEqual([]);
+    const feed = { match: { after: 2 }, balls: [{ seq: 0 }, { seq: 1 }, { seq: 2 }] };
+    expect(presentFeed(feed, view)).toEqual({ match: { after: 0 }, balls: [{ seq: 0 }] });
+
+    p.ended('1:0');
+    expect(got()).toEqual([1]);
+    expect(playing()).toBe('dot');
+    expect(presentFeed(feed, view).match).toEqual({ after: 1 });
+    p.ended('2:0');
+    expect(got()).toEqual([1, 2]);
+    expect(presentFeed(feed, view)).toBe(feed);
+  });
+
+  it('plays the break after the ball, with the score already out', () => {
+    p.receive(ball(1, 'dot', 'inningsbreak'));
+    expect(view.scene.playEndsAt - view.scene.startedAt).toBe(10_000);
+    p.ended('1:0');
+    expect(got()).toEqual([1]);
+    expect(view.scene).toMatchObject({ type: 'inningsbreak', isBreak: true });
+    p.ended('1:0'); // a late event from the previous clip changes nothing
+    expect(playing()).toBe('inningsbreak');
+    p.ended('1:1');
+    expect(playing()).toBe(null);
+  });
+
+  it('keeps points with their ball, and a new match until the winners are shown', () => {
+    p.receive(ball(1, 'six', 'batwin'));
+    p.receive({ type: 'leaderboard' });
+    p.receive({ type: 'chat' });
+    expect(got()).toEqual(['chat']);
+    p.receive({ type: 'cycle', match: { after: 'new' } });
+    p.ended('1:0');
+    expect(got()).toEqual(['chat', 1, 'leaderboard']);
+    p.ended('1:1');
+    expect(got().at(-1)).toBe('cycle');
+  });
+
+  it('moves on when a clip stalls, and by the clock when there is no video', () => {
+    p.receive(ball(1, 'dot'));
+    vi.advanceTimersByTime(5000 + CLIP_GRACE_MS - 1);
+    expect(got()).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(got()).toEqual([1]);
+    p.receive(ball(2, 'dot'));
+    p.useClock('2:0');
+    vi.advanceTimersByTime(5000);
+    expect(got()).toEqual([1, 2]);
+  });
+
+  it('skips to the newest ball when it falls two behind', () => {
+    p.receive(ball(1, 'dot'));
+    p.receive(ball(2, 'one'));
+    p.receive(ball(3, 'two'));
+    expect(got()).toEqual([1, 2]);
+    expect(playing()).toBe('two');
+  });
+
+  it('never delays history, reconnects or a hidden tab', () => {
+    p.receive({ ...ball(1, 'dot'), replay: true });
+    expect(got()).toEqual([1]);
+    p.receive(ball(2, 'dot'));
+    p.receive({ type: 'hello', match: { after: 2 } });
+    expect(got()).toEqual([1, 2, 'hello']);
+    p.receive(ball(3, 'dot'));
+    hidden = true;
+    p.hide();
+    p.receive(ball(4, 'dot'));
+    expect(got()).toEqual([1, 2, 'hello', 3, 4]);
+    expect(playing()).toBe(null);
+  });
+});

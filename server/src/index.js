@@ -73,6 +73,7 @@ if (config.redisUrl) {
 const sim = await bootDemo({
   intervalMs: config.ballIntervalMs,
   overBreakMs: config.overBreakMs,
+  paceByClips: config.paceByClips,
   seed: config.simSeed,
   autostart: config.simAutostart,
   redis,

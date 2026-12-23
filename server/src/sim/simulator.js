@@ -5,6 +5,7 @@ import { createRng, seedFrom } from './rng.js';
 import { pickOutcome } from './outcomes.js';
 import { ballContext, pickContextOutcome } from './model.js';
 import { hasProfiles } from './profiles.js';
+import { playTime } from '../lib/clips.js';
 
 export const MIN_INTERVAL_MS = 100;
 export const MAX_INTERVAL_MS = 60_000;
@@ -19,6 +20,8 @@ export const registerSimulator = (matchId, sim) => registry.set(matchId, sim);
  * speed) is persisted, so a new simulator for the same match resumes where the last one was.
  *
  * step() plays exactly one tick and is what tests call; start() schedules ticks with timers.
+ * With paceByClips the next tick also waits until this ball's animations have played, whatever the
+ * interval: a ball never comes while the previous one is still on screen.
  * After the last ball of an over the next tick waits overBreakMs (if longer than the interval).
  */
 export function createSimulator({
@@ -27,12 +30,14 @@ export function createSimulator({
   seed = matchId,
   pauseMs = 10_000,
   overBreakMs = 0, // the app passes OVER_BREAK_MS (default 5000); tests run without breaks
+  paceByClips = false, // the app turns it on (PACE_BY_CLIPS)
 }) {
   let rng = null;
   let timer = null;
   let running = false;
   let interval = intervalMs;
   let busy = Promise.resolve();
+  let clipsUntil = 0; // when the clips of the last ball have finished
 
   async function load() {
     const match = await Match.findById(matchId).lean();
@@ -63,13 +68,21 @@ export function createSimulator({
       ? pickContextOutcome(rng.next(), ballContext(match))
       : pickOutcome(rng.next());
     await persist({ rngState: rng.state });
-    const { ball, match: updated } = await ingestBall(matchId, outcome);
+    const {
+      ball,
+      match: updated,
+      scenes,
+    } = await ingestBall(matchId, outcome, {
+      overBreakMs,
+    });
+    if (paceByClips) clipsUntil = Date.now() + playTime(scenes);
     return { type: 'ball', ball, status: updated.status };
   }
 
+  /** Next tick in `ms`, or later if clips are still playing (also after a speed change or reset). */
   function schedule(ms) {
     clearTimeout(timer);
-    timer = setTimeout(tick, ms);
+    timer = setTimeout(tick, Math.max(ms, clipsUntil - Date.now()));
     timer.unref?.();
   }
 
@@ -77,6 +90,10 @@ export function createSimulator({
     busy = step()
       .then((r) => {
         if (r.type === 'paused') return r.remainingMs;
+        // The result stays up for the whole pause, counted from the end of the winning clip.
+        if (r.type === 'ball' && r.status === 'completed' && paceByClips) {
+          return Math.max(0, clipsUntil - Date.now()) + pauseMs;
+        }
         if (r.type === 'ball' && r.status === 'live' && endsOver(r.ball)) {
           return Math.max(interval, overBreakMs);
         }

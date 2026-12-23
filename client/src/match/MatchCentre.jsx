@@ -7,6 +7,7 @@ import {
   latestBallOfInnings,
   scoreAnnouncement,
 } from './score.js';
+import { Stadium } from './Stadium.jsx';
 import { RecentOvers } from './RecentOvers.jsx';
 import { api } from '../api/client.js';
 import { useThrottledValue } from '../hooks/useThrottledValue.js';
@@ -39,42 +40,6 @@ function BallChip({ ball }) {
       <span aria-hidden="true">{chip.text}</span>
       <span className="visually-hidden">{chip.label}</span>
     </span>
-  );
-}
-
-export function Scoreboard({ score }) {
-  return (
-    <section className="scoreboard card" aria-labelledby="scoreboard-title">
-      <h2 id="scoreboard-title" className="scoreboard-team">
-        {score.battingTeam} <span className="muted">· innings {score.innings}</span>
-      </h2>
-      <p className="scoreboard-score" data-testid="score">
-        {score.runs}/{score.wickets}
-        <span className="scoreboard-overs"> ({score.overs} ov)</span>
-      </p>
-      <dl className="scoreboard-stats">
-        <div>
-          <dt>Run rate</dt>
-          <dd data-testid="run-rate">{score.runRate.toFixed(2)}</dd>
-        </div>
-        {score.target !== null && (
-          <div>
-            <dt>Target</dt>
-            <dd>
-              {score.target} · need {score.need} off {score.ballsLeft}
-            </dd>
-          </div>
-        )}
-        <div>
-          <dt>Striker</dt>
-          <dd data-testid="striker">{score.striker ?? '—'}</dd>
-        </div>
-        <div>
-          <dt>Bowler</dt>
-          <dd data-testid="bowler">{score.bowler ?? '—'}</dd>
-        </div>
-      </dl>
-    </section>
   );
 }
 
@@ -133,7 +98,11 @@ export function BallFeed({ balls, matchId }) {
               </h3>
               <ol className="feed-over-balls">
                 {o.balls.map((b) => (
-                  <li key={b.seq} className="feed-item" data-seq={b.seq}>
+                  <li
+                    key={b.seq}
+                    className={`feed-item feed-item-${ballChip(b).kind}`}
+                    data-seq={b.seq}
+                  >
                     <span className="feed-label">{b.label}</span>
                     <BallChip ball={b} />
                     <p className={b.commentary ? 'feed-text' : 'feed-text muted'}>
@@ -214,7 +183,7 @@ export function ScoreAnnouncer({ score }) {
 
 /**
  * The whole match centre for one feed from useMatchSocket. `aside` replaces the ball feed in the
- * second column (the match page puts its tabs there); `notices` sits under the banner; `below`
+ * second column (the match page puts its tabs there); `notices` sits under the title; `below`
  * goes under the recent overs (the innings summaries).
  */
 /** A new innings or cycle remounts Recent overs, so it starts collapsed again. */
@@ -223,20 +192,20 @@ function recentKey(match, balls) {
   return `${match.cycle}-${latest?.innings ?? match.currentInnings + 1}`;
 }
 
-export function MatchCentre({ feed, aside, notices, below }) {
+export function MatchCentre({ feed, playback, aside, notices, below }) {
   const score = currentScore(feed.match, feed.balls);
   return (
     <div className="match-centre">
+      <CaughtUpBanner caughtUp={feed.caughtUp} />
+      <Stadium feed={feed} score={score} playback={playback} />
       <div className="match-centre-top">
         <h1>{feed.match.title}</h1>
         <ConnectionPill status={feed.status} />
       </div>
-      <CaughtUpBanner caughtUp={feed.caughtUp} />
       {notices}
       {feed.match.result && <p className="result card">{feed.match.result}</p>}
       <div className="match-centre-grid">
         <div className="match-centre-main">
-          <Scoreboard score={score} />
           <RecentOvers
             key={recentKey(feed.match, feed.balls)}
             match={feed.match}

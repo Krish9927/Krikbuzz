@@ -274,11 +274,15 @@ describe('Admin simulator control', () => {
     });
     await userEvent.click(await screen.findByText('Simulator (admin)'));
     await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
-    expect(await screen.findByText('Stopped, one ball every 2.5 s.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Stopped, one ball every 2.5 s or when its video ends.'),
+    ).toBeInTheDocument();
     expect(sentBody(fetch, '/simulate')).toEqual({ action: 'stop' });
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Speed' }), '1000');
-    expect(await screen.findByText('Running, one ball every 1 s.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Running, one ball every 1 s or when its video ends.'),
+    ).toBeInTheDocument();
     expect(sentBody(fetch, '/simulate', 1)).toEqual({ action: 'speed', intervalMs: 1000 });
 
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);

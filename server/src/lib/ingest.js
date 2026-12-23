@@ -8,6 +8,8 @@ import { getCommentaryQueue } from '../ai/commentary.js';
 import { initialLineup, nextLineup } from './players.js';
 import { nextStats, upcomingBowler } from '../sim/model.js';
 import { ballEvents } from './events.js';
+import { pickDismissal, scenesFor } from './clips.js';
+import { profileOf } from '../sim/profiles.js';
 import { awardCycle } from './awards.js';
 import { scheduleInningsSummary } from './summaries.js';
 import { scheduleArchive } from './archive.js';
@@ -28,9 +30,9 @@ export class IngestError extends Error {
  *    take seq = lastSeq + 1. A concurrent ingest makes the guard fail and we retry, so
  *    seqs are unique, strictly increasing and never reused or reset.
  * 3. Insert the ball, then publish it to the hub.
- * Returns { ball, match }.
+ * Returns { ball, match, scenes }: scenes are the animations to play (lib/clips.js).
  */
-export async function ingestBall(matchId, outcome) {
+export async function ingestBall(matchId, outcome, { overBreakMs = 0 } = {}) {
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     const match = await Match.findById(matchId).lean();
     if (!match) throw new IngestError('NOT_FOUND', `Match ${matchId} not found`);
@@ -45,6 +47,10 @@ export async function ingestBall(matchId, outcome) {
     // Players (only when the match has squads): who faced and who bowled this delivery.
     let players = { batter: null, bowler: null };
     let stats = { before: null, after: null };
+    const dismiss = (bowlType) => {
+      if (!ball.wicket) return;
+      ball.dismissal = pickDismissal({ cycle: match.cycle, seq: match.lastSeq + 1, bowlType });
+    };
     if (match.squads) {
       const lineup = current.lineup ?? initialLineup();
       const battingSquad = match.squads[current.battingTeam] ?? [];
@@ -53,6 +59,7 @@ export async function ingestBall(matchId, outcome) {
         // The plain rotation, or the captain's choice when the match has player skills.
         bowler: upcomingBowler(match, current),
       };
+      dismiss(profileOf(match, current.bowlingTeam, players.bowler).bowlType);
       const overComplete = ball.isLegal && ball.ballInOver === 6;
       update[`innings.${inningsIndex}.lineup`] = {
         ...nextLineup(lineup, ball, { overComplete }),
@@ -61,6 +68,8 @@ export async function ingestBall(matchId, outcome) {
       };
       stats = { before: current.stats, after: nextStats(current.stats, ball, players) };
       update[`innings.${inningsIndex}.stats`] = stats.after;
+    } else {
+      dismiss(null);
     }
 
     if (state.complete) Object.assign(update, nextPhase(match, inningsIndex, state));
@@ -84,12 +93,14 @@ export async function ingestBall(matchId, outcome) {
       innings: inningsIndex + 1,
     });
     const stored = toBallJson(doc);
+    const scenes = scenesFor({ ball: stored, state, match: updated, overBreakMs });
     getHub().publish(
       matchId,
       JSON.stringify({
         type: 'ball',
         ball: stored,
         match: matchSummary(updated),
+        scenes,
         serverTs: Date.now(), // lets clients measure delivery latency
       }),
     );
@@ -128,7 +139,7 @@ export async function ingestBall(matchId, outcome) {
         });
       }
     }
-    return { ball: stored, match: updated };
+    return { ball: stored, match: updated, scenes };
   }
   throw new IngestError('CONFLICT', 'Too many concurrent writes, try again');
 }

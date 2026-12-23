@@ -91,7 +91,10 @@ async function cycleStats(matchId, cycle) {
       {
         $group: {
           _id: '$bowler',
-          wickets: { $sum: { $cond: ['$wicket', 1, 0] } },
+          // Run-outs are not the bowler's.
+          wickets: {
+            $sum: { $cond: [{ $and: ['$wicket', { $ne: ['$dismissal', 'runout'] }] }, 1, 0] },
+          },
           runsConceded: {
             $sum: { $cond: [{ $in: ['$extra', ['bye', 'legbye']] }, 0, '$runs'] },
           },

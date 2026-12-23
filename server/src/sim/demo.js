@@ -13,6 +13,7 @@ export { DEMO_MATCH };
 export async function bootDemo({
   intervalMs,
   overBreakMs,
+  paceByClips = false,
   seed,
   autostart,
   redis,
@@ -20,7 +21,13 @@ export async function bootDemo({
   leader = {},
 }) {
   await ensureMatch(DEMO_MATCH);
-  const sim = createSimulator({ matchId: DEMO_MATCH.id, intervalMs, overBreakMs, seed });
+  const sim = createSimulator({
+    matchId: DEMO_MATCH.id,
+    intervalMs,
+    overBreakMs,
+    paceByClips,
+    seed,
+  });
   if (!redis) {
     if (autostart) await sim.resume();
     return sim;

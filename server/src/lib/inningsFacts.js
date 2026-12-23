@@ -36,13 +36,12 @@ export async function buildInningsFacts(matchId, cycle, innings) {
       (a, b) => b.runs - a.runs || a.balls - b.balls || a.name.localeCompare(b.name),
     )[0] ?? null;
 
-  // Bowling: every wicket counts for the bowler (no run-out data); byes and leg-byes aren't
-  // charged to them.
+  // Bowling: run-outs don't count for the bowler; byes and leg-byes aren't charged to them.
   const bowlers = new Map();
   for (const b of balls) {
     if (!b.bowler) continue;
     const x = bowlers.get(b.bowler) ?? { name: b.bowler, wickets: 0, runsConceded: 0, legal: 0 };
-    if (b.wicket) x.wickets += 1;
+    if (b.wicket && b.dismissal !== 'runout') x.wickets += 1;
     if (b.extra !== 'bye' && b.extra !== 'legbye') x.runsConceded += b.runs;
     if (b.isLegal) x.legal += 1;
     bowlers.set(b.bowler, x);

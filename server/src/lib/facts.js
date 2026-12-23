@@ -44,7 +44,10 @@ export async function buildFacts(matchId) {
       {
         $group: {
           _id: '$bowler',
-          wickets: { $sum: { $cond: ['$wicket', 1, 0] } },
+          // Run-outs are not the bowler's.
+          wickets: {
+            $sum: { $cond: [{ $and: ['$wicket', { $ne: ['$dismissal', 'runout'] }] }, 1, 0] },
+          },
           // Byes and leg-byes are not charged to the bowler.
           runsConceded: {
             $sum: { $cond: [{ $in: ['$extra', ['bye', 'legbye']] }, 0, '$runs'] },

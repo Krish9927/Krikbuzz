@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { api } from '../api/client.js';
 
+// The server never bowls before the previous ball's video ends, so the first is the fastest.
 const SPEEDS = [
-  { ms: 1000, label: 'Fast (1 s)' },
-  { ms: 2500, label: 'Normal (2.5 s)' },
-  { ms: 5000, label: 'Slow (5 s)' },
+  { ms: 1000, label: 'Normal (as long as the video)' },
+  { ms: 8000, label: 'Slow (8 s)' },
+  { ms: 12000, label: 'Very slow (12 s)' },
 ];
 
 /** Admin-only simulator panel. Render it only for admins; the server checks the role too. */
@@ -79,7 +80,7 @@ export function SimulatorControls({ matchId, token }) {
       </div>
       <p className="muted" role="status">
         {status
-          ? `${status.running ? 'Running' : 'Stopped'}, one ball every ${status.intervalMs / 1000} s.`
+          ? `${status.running ? 'Running' : 'Stopped'}, one ball every ${status.intervalMs / 1000} s or when its video ends.`
           : 'Use a control to see the simulator status.'}
       </p>
       {error && (

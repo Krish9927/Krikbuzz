@@ -1,6 +1,6 @@
 // Match alerts: wickets, hat-tricks, fifties, hundreds, sixes and fours. The server tags each
-// ball with its events (ball.events). When the fan is away from the page (tab hidden, or the
-// window not focused) the alert is a system notification; while they watch, an in-page toast.
+// ball with its events (ball.events). They are system notifications, only for a fan who is away
+// from the page (tab hidden, or the window not focused).
 // Everything browser-specific is passed in (win), so the rules are easy to test.
 
 export const PREF_KEY = 'krikbuzz:matchAlerts';
@@ -62,7 +62,7 @@ export function pickAlert(msg, prefs) {
   return wanted.sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b))[0];
 }
 
-/** Away from the page: a system notification. Watching it: an in-page toast. */
+/** Away from the page: a system notification is worth sending. */
 export function isAway(win = globalThis) {
   const doc = win.document;
   if (!doc) return true;
@@ -109,6 +109,21 @@ export function alertContent(type, ball, match) {
   };
 }
 
+/** Shown without a service worker: only the page itself can close these. */
+const pageNotifications = new Set();
+
+/** Closes every alert still on the screen or in the notification centre. */
+export async function closeNotifications(win = globalThis) {
+  pageNotifications.forEach((n) => n.close());
+  pageNotifications.clear();
+  try {
+    const reg = await win.navigator?.serviceWorker?.getRegistration?.();
+    (await reg?.getNotifications?.())?.forEach((n) => n.close());
+  } catch {
+    // They stay until the fan closes them.
+  }
+}
+
 /**
  * Shows a system notification. Through the service worker registration when there is one (the
  * only way that works on Android Chrome, and the one whose click opens the match), else with the
@@ -124,6 +139,7 @@ export async function showNotification({ title, body, tag }, { win = globalThis,
       return true;
     }
     const n = new win.Notification(title, options);
+    pageNotifications.add(n);
     n.onclick = () => {
       win.focus?.();
       n.close();

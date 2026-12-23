@@ -17,11 +17,15 @@ export const PITCHES = {
   balanced: { label: 'Balanced', note: 'Something for everyone.' },
 };
 
+/** One match in four is stopped by rain (when: lib/clips.js). */
+export const isRainMatch = (cycle) => cycle % 4 === 0;
+
 /** Conditions for cycle `cycle` of match `matchId`. */
 export function rollConditions(matchId, cycle = 1) {
   const rng = createRng(seedFrom(`${matchId}:conditions:${cycle}`));
   const pick = (keys) => keys[Math.floor(rng.next() * keys.length)];
-  const weather = pick(Object.keys(WEATHER));
+  const rolled = pick(Object.keys(WEATHER));
+  const weather = isRainMatch(cycle) ? 'overcast' : rolled; // it cannot rain from a sunny sky
   const pitch = pick(Object.keys(PITCHES));
   return { weather, pitch };
 }

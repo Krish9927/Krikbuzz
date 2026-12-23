@@ -100,7 +100,7 @@ Connect to `ws://<host>/ws?matchId=<id>&since=<lastSeqYouHave>[&token=<jwt>]`. M
 | `hello`           | first message                          | `matchId, since, match, serverTs`   |
 | `ball`            | catch-up, oldest first                 | `ball, replay: true, serverTs`      |
 | `live`            | catch-up done                          | `lastSeq, source: "buffer" \| "db"` |
-| `ball`            | each live ball                         | `ball, match, serverTs`             |
+| `ball`            | each live ball                         | `ball, match, scenes, serverTs`     |
 | `cycle`           | the match restarted                    | `match`                             |
 | `commentary`      | a line for an earlier ball             | `matchId, seq, commentary`          |
 | `chat`            | a new chat message                     | `message`                           |
@@ -214,7 +214,7 @@ small archive document, and its bulky rows are then deleted.
   - Writing it sets `finishedAt` on the cycle's balls and predictions, which starts their TTL
     backstop.
   - `GET /api/matches/:id/archives` lists the latest 10, newest first. The match page shows the
-    latest 5 under **Previous matches**.
+    latest 2 under **Previous matches**.
 - **Delete second** (`server/src/jobs/cleanup.js`, `runCleanup({ dryRun })`):
   - For every match, a cycle `c` is deleted when `c < current cycle − RETENTION_KEEP_CYCLES` and
     `RETENTION_GRACE_MINUTES` have passed since it ended (the archive's `endedAt`).
@@ -264,9 +264,33 @@ small archive document, and its bulky rows are then deleted.
   `EventEmitter` (`server/src/realtime/hub.js`), or Redis pub/sub when `REDIS_URL` is set (see
   "Scaling with Redis").
 - **Simulator:** the server starts the `demo` match on boot and bowls a weighted random ball every
-  `BALL_INTERVAL_MS` (default 2000). The RNG (mulberry32) is seeded from `SIM_SEED` and its state is
+  `BALL_INTERVAL_MS` (default 2000), but never before the previous ball's videos have played (see
+  "Ball videos"; `PACE_BY_CLIPS=false` turns that off). The RNG (mulberry32) is seeded from `SIM_SEED` and its state is
   saved after every ball, so a restart continues the same sequence. Ten seconds after the match ends,
   a new cycle starts.
+
+### Ball videos
+
+Every live ball carries `scenes: [{ type, ms }]`: the video of the delivery, then a break if one
+follows. The files are `client/public/clips/<type>.mp4`; lengths and rules are in
+`server/src/lib/clips.js`.
+
+- **Server:** the simulator waits for all of a ball's scenes plus 0.6 s before the next ball, so a
+  20-over match takes about 25 minutes. A finished match shows its result for 10 s more.
+- **Breaks:** `OVER_BREAK_MS` (5 s, no video) after every over; drinks after overs 6 and 16;
+  innings break; and the winners (batting side for a successful chase, else bowling side). Every
+  fourth match (cycle 4, 8, 12...) is overcast and stops once for 10 s of rain.
+- **Wickets:** each has a `dismissal` (bowled, caught, lbw, runout, stumped). A run-out does not
+  count for the bowler.
+- **Client** (`src/match/playback.js`, `Stadium.jsx`): a ball's score, commentary, alerts and points
+  stay hidden until its video ends. Predictions still close when the ball is bowled. History, a
+  hidden tab, or falling two balls behind skips straight to the latest score.
+- **Sound:** the header's sound button turns it on or mutes it (off at first, remembered per
+  browser). The helicopter plays on the home page; the crowd cheers only fours, fives, sixes,
+  no-balls, wickets and wins. Files are in `client/public/audio/`, cheer times in
+  `client/src/audio/useCrowd.js`.
+- **Changing a video:** replace the file and update `CLIP_MS`; `server/test/clips.test.js` fails if
+  they differ.
 
 ## Client
 
@@ -373,12 +397,13 @@ counts as secure too.
   - The service worker only exists in a build. Try it with `npm run build -w client` and
     `npm run preview -w client`, not with `npm run dev`.
 - **Wicket alerts** (`src/notify/`):
-  - A **Wicket alerts** bell on the match page asks for notification permission on the first
+  - A **Match alerts** bell in the header (on the match page) asks for notification permission on the first
     click and remembers the choice.
   - When a new wicket ball arrives while the tab is hidden, the page shows a notification such
     as "Wicket! Harbour Hawks 12/2 (1.1 ov)", with the batter, bowler and match.
-  - Replayed balls after a reconnect never notify. A visible tab never notifies, because the
-    score is already on screen.
+  - Replayed balls after a reconnect never notify. Nothing pops up while the fan watches the
+    match: alerts are only for a hidden tab or a window that has lost focus, and
+    any still on the screen close when the fan comes back.
   - Notifications go through the service worker registration when one controls the page (the
     only way Android Chrome allows), and through `new Notification` otherwise. Each one is tagged
     per ball, so two open tabs show one notification.
