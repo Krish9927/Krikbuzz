@@ -182,7 +182,7 @@ export function ResultToast({ toast, onDismiss }) {
       )
     : [];
   return (
-    <div className={`toast toast-${tone}`} role="status" data-testid="result-toast">
+    <div key={toast.at} className={`toast toast-${tone}`} role="status" data-testid="result-toast">
       <p>
         <strong>
           Over {toast.over + 1}: {toast.overRuns} runs ({toast.actualBucket}).

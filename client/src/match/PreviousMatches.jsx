@@ -1,6 +1,6 @@
 import { formatUpdated } from '../offline/scorecardCache.js';
 
-const SHOWN = 5;
+const SHOWN = 2;
 
 const scoreLine = (i) => `${i.battingTeam} ${i.runs}/${i.wickets} (${i.overs} ov)`;
 

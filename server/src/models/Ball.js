@@ -15,6 +15,8 @@ const ballSchema = new mongoose.Schema(
     batterRuns: Number,
     extrasRuns: Number,
     wicket: Boolean,
+    // On a wicket: bowled, caught, lbw, runout or stumped (balls stored before this have none).
+    dismissal: { type: String, default: null },
     scoreAfter: { runs: Number, wickets: Number, overs: String },
     batter: { type: String, default: null }, // on strike for this delivery
     bowler: { type: String, default: null },

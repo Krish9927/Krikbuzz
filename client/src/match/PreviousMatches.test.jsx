@@ -42,7 +42,7 @@ describe('PreviousMatches', () => {
     expect(items[1]).toHaveTextContent('Match tied');
   });
 
-  it('says when a match was restarted before the end, and shows at most 5', () => {
+  it('says when a match was restarted before the end, and shows only the latest 2', () => {
     const many = [7, 6, 5, 4, 3, 2].map((c) => archive(c));
     many[0] = archive(7, {
       status: 'abandoned',
@@ -52,7 +52,7 @@ describe('PreviousMatches', () => {
     });
     render(<PreviousMatches archives={many} />);
     const items = screen.getAllByRole('listitem');
-    expect(items).toHaveLength(5);
+    expect(items).toHaveLength(2);
     expect(items[0]).toHaveTextContent('Restarted before the end');
   });
 

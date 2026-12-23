@@ -17,6 +17,7 @@ export const PROMPT_FIELDS = [
   'batterRuns',
   'extrasRuns',
   'wicket',
+  'dismissal',
   'scoreAfter',
 ];
 
@@ -30,7 +31,10 @@ export const COMMENTARY_SYSTEM_PROMPT = [
 /** Builds the prompt from ONLY this ball's data. */
 export function buildCommentaryPrompt(ball) {
   const facts = {};
-  for (const key of PROMPT_FIELDS) if (ball[key] !== undefined) facts[key] = ball[key];
+  for (const key of PROMPT_FIELDS) {
+    if (key === 'dismissal' && !ball.dismissal) continue; // only a wicket has one
+    if (ball[key] !== undefined) facts[key] = ball[key];
+  }
   return { system: COMMENTARY_SYSTEM_PROMPT, prompt: JSON.stringify(facts) };
 }
 
@@ -48,11 +52,20 @@ export function cleanCommentary(text) {
   return words.length ? words.slice(0, MAX_WORDS).join(' ') : null;
 }
 
+const HOW_OUT = {
+  bowled: 'Bowled!',
+  caught: 'Caught!',
+  lbw: 'Leg before!',
+  runout: 'Run out!',
+  stumped: 'Stumped!',
+};
+
 /** Deterministic fallback line: the same ball always gives the same text. */
 export function templateCommentary(ball) {
   const score = `${ball.scoreAfter.runs}/${ball.scoreAfter.wickets}`;
   const at = `${ball.label}:`;
-  if (ball.wicket) return `${at} WICKET! The batter has to go. Score ${score}.`;
+  if (ball.wicket)
+    return `${at} WICKET! ${HOW_OUT[ball.dismissal] ?? 'The batter has to go.'} Score ${score}.`;
   if (ball.extra === 'wide') return `${at} Wide, ${ball.runs} added to the total. Score ${score}.`;
   if (ball.extra === 'noball') {
     return `${at} No-ball! ${ball.runs} to the total and a free hit. Score ${score}.`;

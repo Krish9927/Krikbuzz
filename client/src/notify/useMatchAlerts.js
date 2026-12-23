@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   alertContent,
+  closeNotifications,
   isAway,
   loadAlertPrefs,
   notificationSupport,
@@ -13,14 +14,13 @@ import {
 
 /**
  * Match alerts for one match page. Feed every socket message to onMessage (it learns the match
- * from hello, cycle and ball messages). Returns { permission, prefs, toggle, setEvent, toast,
- * dismissToast, onMessage }. Turning alerts on asks for notification permission the first time;
- * if the browser says no, alerts still show on the page while the fan is watching.
+ * from hello, cycle and ball messages). Alerts are system notifications for a fan who is in
+ * another tab or app; nothing pops up while they watch the match. Turning alerts on asks for
+ * notification permission the first time.
  */
 export function useMatchAlerts({ win = globalThis } = {}) {
   const [permission, setPermission] = useState(() => notificationSupport(win));
   const [prefs, setPrefs] = useState(loadAlertPrefs);
-  const [toast, setToast] = useState(null);
 
   // onMessage is called from the socket handler: read the latest values through a ref.
   const latest = useRef({ prefs, permission });
@@ -29,9 +29,13 @@ export function useMatchAlerts({ win = globalThis } = {}) {
     latest.current = { prefs, permission };
   });
 
-  // The fan may allow or block notifications in the browser settings while the page is open.
+  // Back on the page: the alerts have done their job, so close them. The fan may also have
+  // allowed or blocked notifications in the browser settings meanwhile.
   useEffect(() => {
-    const refresh = () => setPermission(notificationSupport(win));
+    const refresh = () => {
+      setPermission(notificationSupport(win));
+      if (!isAway(win)) closeNotifications(win);
+    };
     win.addEventListener?.('focus', refresh);
     win.document?.addEventListener?.('visibilitychange', refresh);
     return () => {
@@ -77,20 +81,17 @@ export function useMatchAlerts({ win = globalThis } = {}) {
     (msg) => {
       if (msg?.match) matchRef.current = msg.match;
       const { prefs: p, permission: perm } = latest.current;
+      if (perm !== 'granted' || !isAway(win)) return;
       const type = pickAlert(msg, p);
       if (!type) return;
       const content = alertContent(type, msg.ball, matchRef.current);
       if (!content) return;
-      if (isAway(win)) {
-        if (perm === 'granted') showNotification(content, { win, url: win.location?.href });
-      } else {
-        setToast({ ...content, id: content.tag });
-      }
+      showNotification(content, { win, url: win.location?.href }).then(() => {
+        if (!isAway(win)) closeNotifications(win); // came back while it was being shown
+      });
     },
     [win],
   );
-
-  const dismissToast = useCallback(() => setToast(null), []);
 
   /** Asks again for notification permission (the first prompt may have been dismissed). */
   const allow = useCallback(async () => {
@@ -121,8 +122,6 @@ export function useMatchAlerts({ win = globalThis } = {}) {
     allow,
     sendTest,
     testResult,
-    toast,
-    dismissToast,
     onMessage,
   };
 }

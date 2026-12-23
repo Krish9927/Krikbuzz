@@ -207,7 +207,8 @@ describe('with the database', () => {
       const batterRuns = Object.values(innings.stats.batters).reduce((s, b) => s + b.runs, 0);
       expect(batterRuns).toBe(own.reduce((s, b) => s + b.batterRuns, 0));
       const wickets = Object.values(innings.stats.bowlers).reduce((s, b) => s + b.wickets, 0);
-      expect(wickets).toBe(innings.state.wickets);
+      const runOuts = own.filter((b) => b.dismissal === 'runout').length; // not the bowler's
+      expect(wickets + runOuts).toBe(innings.state.wickets);
       // One bowler per over, never the same one twice in a row.
       const perOver = [...new Set(own.map((b) => `${b.over}:${b.bowler}`))].map((k) =>
         k.split(':'),

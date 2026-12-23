@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { act, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useMatchAlerts } from './useMatchAlerts.js';
-import { AlertToast, MatchAlertSettings } from './MatchAlerts.jsx';
+import { MatchAlertSettings } from './MatchAlerts.jsx';
 import { defaultPrefs, PREF_KEY } from './matchAlerts.js';
 import { delivery, summary } from '../test/cricket.js';
 
@@ -15,6 +15,7 @@ function fakeWin({
   const N = vi.fn(function (title, options) {
     this.title = title;
     this.options = options;
+    this.close = vi.fn();
   });
   N.permission = permission;
   N.requestPermission = vi.fn(async () => {
@@ -63,10 +64,9 @@ describe('useMatchAlerts', () => {
     const { result } = renderHook(() => useMatchAlerts({ win }));
     await act(async () => result.current.onMessage(wicketMsg));
     expect(win.Notification).toHaveBeenCalledTimes(1);
-    expect(result.current.toast).toBeNull();
   });
 
-  it('shows an in-page toast instead while the fan is watching', async () => {
+  it('stays quiet while the fan is watching the match', async () => {
     const win = fakeWin({ permission: 'granted', hidden: false, focused: true });
     turnOn();
     const { result } = renderHook(() => useMatchAlerts({ win }));
@@ -77,7 +77,30 @@ describe('useMatchAlerts', () => {
       ),
     );
     expect(win.Notification).not.toHaveBeenCalled();
-    expect(result.current.toast).toMatchObject({ type: 'fifty', title: 'Fifty for A. Striker!' });
+  });
+
+  it('closes the alerts when the fan comes back to the match', async () => {
+    const listeners = {};
+    const inCentre = { close: vi.fn() }; // shown through the service worker
+    const win = {
+      ...fakeWin({ permission: 'granted' }),
+      addEventListener: (type, fn) => (listeners[type] = fn),
+      removeEventListener: () => {},
+    };
+    turnOn();
+    const { result } = renderHook(() => useMatchAlerts({ win }));
+    await act(async () => result.current.onMessage(wicketMsg));
+    const [shown] = win.Notification.mock.instances;
+    win.navigator.serviceWorker = {
+      getRegistration: async () => ({ getNotifications: async () => [inCentre] }),
+    };
+    await act(async () => listeners.focus()); // still hidden
+    expect(shown.close).not.toHaveBeenCalled();
+
+    win.document.visibilityState = 'visible';
+    await act(async () => listeners.focus());
+    expect(shown.close).toHaveBeenCalled();
+    expect(inCentre.close).toHaveBeenCalled();
   });
 
   it('only alerts for the events the fan picked', async () => {
@@ -96,15 +119,14 @@ describe('useMatchAlerts', () => {
     ]);
   });
 
-  it('keeps in-page alerts when notifications are refused, and can be turned off', async () => {
-    const win = fakeWin({ answer: 'denied', hidden: false });
+  it('sends nothing when notifications are refused, and can be turned off', async () => {
+    const win = fakeWin({ answer: 'denied' });
     const { result } = renderHook(() => useMatchAlerts({ win }));
     await act(() => result.current.toggle());
     expect(result.current.permission).toBe('denied');
     expect(result.current.prefs.on).toBe(true);
     await act(async () => result.current.onMessage(wicketMsg));
     expect(win.Notification).not.toHaveBeenCalled();
-    expect(result.current.toast?.type).toBe('wicket');
 
     await act(() => result.current.toggle());
     expect(result.current.prefs.on).toBe(false);
@@ -168,24 +190,7 @@ describe('MatchAlertSettings', () => {
         onEvent={() => {}}
       />,
     );
-    expect(screen.getByText(/alerts show on this page only/)).toBeInTheDocument();
-  });
-});
-
-describe('AlertToast', () => {
-  it('shows the alert and hides itself after a few seconds', () => {
-    vi.useFakeTimers();
-    const onDismiss = vi.fn();
-    render(
-      <AlertToast
-        toast={{ id: 't', type: 'six', emoji: '6️⃣', title: 'SIX! A. Striker', body: 'off B' }}
-        onDismiss={onDismiss}
-      />,
-    );
-    expect(screen.getByTestId('alert-toast')).toHaveTextContent('SIX! A. Striker');
-    act(() => vi.advanceTimersByTime(5000));
-    expect(onDismiss).toHaveBeenCalled();
-    vi.useRealTimers();
+    expect(screen.getByText(/match alerts don.t work here/)).toBeInTheDocument();
   });
 });
 

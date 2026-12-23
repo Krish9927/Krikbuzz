@@ -8,7 +8,8 @@ import { MockWebSocket } from '../test/MockWebSocket.js';
 import { delivery, summary } from '../test/cricket.js';
 import { loadScorecard, saveScorecard } from '../offline/scorecardCache.js';
 
-const SAVED_AT = new Date(2026, 11, 22, 14, 32).getTime();
+// Today at 14:32: the banner shows only the time for a save made today, and adds the date otherwise.
+const SAVED_AT = new Date().setHours(14, 32, 0, 0);
 const savedBalls = [
   delivery(1, { runs: 4, after: { runs: 4, wickets: 0, overs: '0.1' } }),
   delivery(2, { runs: 6, after: { runs: 10, wickets: 0, overs: '0.2' } }),

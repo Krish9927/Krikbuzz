@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client.js';
+import { HomeStage } from '../components/HomeStage.jsx';
 import { SkeletonList, ErrorState, EmptyState, LiveBadge } from '../components/States.jsx';
 
 function MatchCard({ match }) {
@@ -12,12 +13,12 @@ function MatchCard({ match }) {
           <h2>{match.title}</h2>
           {match.status === 'live' ? <LiveBadge /> : <span className="badge">Completed</span>}
         </div>
-        <p className="score">
-          {score.battingTeam}{' '}
+        <p className="match-card-score">
+          <span className="match-card-team">{score.battingTeam}</span>
           <strong>
             {score.runs}/{score.wickets}
-          </strong>{' '}
-          <span className="muted">({score.overs} ov)</span>
+          </strong>
+          <span className="match-card-overs">({score.overs} ov)</span>
         </p>
         {match.result ? (
           <p className="muted">{match.result}</p>
@@ -28,6 +29,7 @@ function MatchCard({ match }) {
             </p>
           )
         )}
+        <span className="match-card-go">Watch match →</span>
       </Link>
     </li>
   );
@@ -54,26 +56,28 @@ export function MatchListPage() {
   };
 
   return (
-    <main className="page">
-      <h1>Matches</h1>
-      {state.status === 'loading' && <SkeletonList label="Loading matches" />}
-      {state.status === 'error' && (
-        <ErrorState message={`Couldn't load matches. ${state.error}`} onRetry={load} />
-      )}
-      {state.status === 'ready' && state.matches.length === 0 && (
-        <EmptyState title="No matches right now">
-          <button type="button" className="button" onClick={load}>
-            Refresh
-          </button>
-        </EmptyState>
-      )}
-      {state.status === 'ready' && state.matches.length > 0 && (
-        <ul className="match-list">
-          {state.matches.map((m) => (
-            <MatchCard key={m.id} match={m} />
-          ))}
-        </ul>
-      )}
+    <main className="home">
+      <h1 className="visually-hidden">Matches</h1>
+      <HomeStage>
+        {state.status === 'loading' && <SkeletonList label="Loading matches" />}
+        {state.status === 'error' && (
+          <ErrorState message={`Couldn't load matches. ${state.error}`} onRetry={load} />
+        )}
+        {state.status === 'ready' && state.matches.length === 0 && (
+          <EmptyState title="No matches right now">
+            <button type="button" className="button" onClick={load}>
+              Refresh
+            </button>
+          </EmptyState>
+        )}
+        {state.status === 'ready' && state.matches.length > 0 && (
+          <ul className="match-list">
+            {state.matches.map((m) => (
+              <MatchCard key={m.id} match={m} />
+            ))}
+          </ul>
+        )}
+      </HomeStage>
     </main>
   );
 }
