@@ -272,9 +272,6 @@ h2 {
   max-width: 48rem;
   margin: 0 auto;
 }
-.page-narrow {
-  max-width: 26rem;
-}
 .muted {
   color: var(--muted);
 }
@@ -2596,5 +2593,196 @@ h2 {
   }
   .home-video {
     mask-image: linear-gradient(180deg, transparent, #000 8%);
+  }
+}
+
+/* ---- Login and signup (components/AuthStage.jsx) ---------------------------------------------
+   The floodlit ground, and on it a card: ball leather on one side, scoreboard on the other. */
+#main:has(.auth) {
+  display: flex;
+}
+.auth {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem 1rem;
+  background:
+    linear-gradient(180deg, rgb(5 12 28 / 55%), rgb(5 20 14 / 35%)),
+    var(--ground) center 35% / cover;
+}
+.auth-card {
+  width: min(100%, 26rem);
+  display: grid;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 24px 60px rgb(0 8 4 / 65%);
+}
+.auth-leather {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.25rem 1.3rem;
+  overflow: hidden;
+  color: #fff;
+  background: radial-gradient(circle at 25% 15%, #d8394a, #a81726 50%, #5f0a16);
+}
+/* The seam: a row of stitches along the edge that meets the form. */
+.auth-leather::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 5px;
+  height: 7px;
+  background: repeating-linear-gradient(115deg, #f6e3c5 0 3px, transparent 3px 10px);
+}
+.auth-slogan {
+  margin: 0;
+  max-width: 8ch;
+  font-size: 1.6rem;
+  font-weight: 900;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+.auth-wicket {
+  position: relative;
+  flex: none;
+  width: 84px;
+}
+.auth-wicket svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.auth-ball {
+  position: absolute;
+  left: -6%;
+  bottom: 5%;
+  width: 24%;
+}
+.auth-stump,
+.auth-bail {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+/* Where the wicket ends up: bowled. */
+.auth-stump-off {
+  transform: rotate(-9deg);
+}
+.auth-stump-middle {
+  transform: rotate(5deg);
+}
+.auth-stump-leg {
+  transform: rotate(13deg);
+}
+.auth-bail-off {
+  transform: translate(-16px, -9px) rotate(-38deg);
+}
+.auth-bail-leg {
+  transform: translate(22px, -7px) rotate(44deg);
+}
+.auth-form {
+  padding: 1.25rem;
+}
+.auth-form h1 {
+  margin: 0;
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+.auth-lead {
+  margin: 0.3rem 0 1.25rem;
+  color: var(--muted);
+}
+.auth-form .field input {
+  background: #0a1310;
+  border-color: #587468;
+}
+.auth-form .field input:focus {
+  border-color: var(--gold);
+  outline: 3px solid rgb(255 210 31 / 45%);
+  outline-offset: 0;
+}
+.auth-form .field input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.auth-form .form-footer {
+  margin: 1.1rem 0 0;
+}
+@media (min-width: 48rem) {
+  .auth-card {
+    width: min(100%, 50rem);
+    grid-template-columns: 19rem 1fr;
+  }
+  .auth-leather {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 2rem 2.4rem 1.75rem 2rem;
+  }
+  .auth-leather::after {
+    inset: 0 7px 0 auto;
+    width: 9px;
+    height: auto;
+    background: repeating-linear-gradient(155deg, #f6e3c5 0 3px, transparent 3px 11px);
+  }
+  .auth-slogan {
+    font-size: 2.6rem;
+  }
+  .auth-wicket {
+    align-self: center;
+    width: 170px;
+  }
+  .auth-form {
+    padding: 2rem;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .auth-ball {
+    animation: auth-bowl 1.3s linear 300ms both;
+  }
+  .auth-ball .ball-seam {
+    transform-origin: 50px 50px;
+    animation: auth-spin 1.3s linear 300ms both;
+  }
+  /* The ball reaches the stumps 0.65 s into its run. */
+  .auth-stump {
+    animation: auth-stand 350ms cubic-bezier(0.2, 1.6, 0.4, 1) 950ms backwards;
+  }
+  .auth-bail {
+    animation: auth-stand 550ms cubic-bezier(0.1, 0.8, 0.3, 1) 950ms backwards;
+  }
+  .is-submitting .auth-ball .ball-seam {
+    animation: auth-spin 700ms linear infinite;
+  }
+}
+@keyframes auth-stand {
+  from {
+    transform: none;
+  }
+}
+@keyframes auth-bowl {
+  0% {
+    transform: translate(-700%, -260%);
+    animation-timing-function: ease-in;
+  }
+  28% {
+    transform: translate(-260%, 0);
+    animation-timing-function: ease-out;
+  }
+  50% {
+    transform: translate(90%, -130%);
+    animation-timing-function: ease-in;
+  }
+  80% {
+    transform: translate(10%, 0);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes auth-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
