@@ -8,6 +8,7 @@ import {
   scoreAnnouncement,
 } from './score.js';
 import { Stadium } from './Stadium.jsx';
+import { tossOpen, tossResult } from './toss.js';
 import { RecentOvers } from './RecentOvers.jsx';
 import { api } from '../api/client.js';
 import { useThrottledValue } from '../hooks/useThrottledValue.js';
@@ -192,16 +193,17 @@ function recentKey(match, balls) {
   return `${match.cycle}-${latest?.innings ?? match.currentInnings + 1}`;
 }
 
-export function MatchCentre({ feed, playback, aside, notices, below }) {
+export function MatchCentre({ feed, playback, toss, aside, notices, below }) {
   const score = currentScore(feed.match, feed.balls);
   return (
     <div className="match-centre">
       <CaughtUpBanner caughtUp={feed.caughtUp} />
-      <Stadium feed={feed} score={score} playback={playback} />
+      <Stadium feed={feed} score={score} playback={playback} toss={toss} />
       <div className="match-centre-top">
         <h1>{feed.match.title}</h1>
         <ConnectionPill status={feed.status} />
       </div>
+      {tossResult(feed.match) && <p className="toss-result">{tossResult(feed.match)}.</p>}
       {notices}
       {feed.match.result && <p className="result card">{feed.match.result}</p>}
       <div className="match-centre-grid">
@@ -215,7 +217,7 @@ export function MatchCentre({ feed, playback, aside, notices, below }) {
         </div>
         <div className="match-centre-aside">{aside ?? <BallFeed balls={feed.balls} />}</div>
       </div>
-      <ScoreAnnouncer score={score} />
+      {!tossOpen(feed.match) && <ScoreAnnouncer score={score} />}
     </div>
   );
 }

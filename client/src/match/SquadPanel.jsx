@@ -17,6 +17,18 @@ function bowlingLine(w) {
   return `${w.wickets}/${w.runs} (${overs} ov)`;
 }
 
+/** "T20: 131 matches · 3826 runs, avg 32.4 · 12 wickets, avg 26.1" */
+function careerLine({ format, matches, runs, average, wickets, bowlingAverage }) {
+  const avg = (v) => (v === null ? '' : `, avg ${v.toFixed(1)}`);
+  return [
+    `${format}: ${matches} matches`,
+    runs !== null && `${runs} runs${avg(average)}`,
+    wickets > 0 && `${wickets} wicket${wickets === 1 ? '' : 's'}${avg(bowlingAverage)}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 function FormBadges({ player }) {
   const badges = [];
   const b = player.batting;
@@ -68,6 +80,7 @@ function PlayerRow({ player }) {
         {player.bowlType && player.bowl > 0 && ` · ${BOWL_TYPE[player.bowlType]}`}
         {player.death && ' · Death specialist'}
       </p>
+      {player.career && <p className="player-meta muted">Career {careerLine(player.career)}</p>}
       <dl className="player-skills">
         <div>
           <dt>Bat</dt>

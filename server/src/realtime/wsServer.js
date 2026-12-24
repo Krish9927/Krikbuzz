@@ -28,7 +28,9 @@ export function safeSend(ws, data, maxBuffered) {
  *   { type: "ball", ball, replay: true, serverTs }       catch-up ball (from buffer or DB)
  *   { type: "live", lastSeq, source }                    catch-up done; live from here on
  *   { type: "ball", ball, match, serverTs }              live ball
- *   { type: "cycle", match }                             the match restarted
+ *   { type: "cycle", match }                             the match restarted (toss open)
+ *   { type: "toss", match, scenes }                      the toss result and its video
+ *   { type: "board", leaderboard }                       points for the toss
  *   { type: "commentary", matchId, seq, commentary }     a line for an earlier ball
  *   { type: "error", code, message }                     sent before closing with code 44xx
  */

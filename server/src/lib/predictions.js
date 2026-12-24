@@ -273,6 +273,7 @@ export function predictionJson(p) {
     over: p.over,
     bucket: p.bucket,
     picks: p.picks ?? {},
+    toss: p.toss ?? null,
     overRuns: p.overRuns,
     actualBucket: p.actualBucket,
     results: p.results ?? null,

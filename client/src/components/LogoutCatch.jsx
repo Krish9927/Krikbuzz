@@ -13,7 +13,7 @@ export const showsLogoutCatch = () =>
  * Only a farewell: the user is already logged out when it starts. Skip and Escape end it early.
  */
 export function LogoutCatch({ name, onDone }) {
-  const [src] = useState(() => clipSrc('caught')); // must not change while it plays
+  const [src] = useState(() => clipSrc('caught', 'red')); // must not change while it plays
   const [playing, setPlaying] = useState(false);
   const skipRef = useRef(null);
 

@@ -91,6 +91,8 @@ if (redis) {
 const sim = await bootDemo({
   intervalMs: config.ballIntervalMs,
   overBreakMs: config.overBreakMs,
+  tossMs: config.tossMs,
+  pauseMs: config.matchBreakMs,
   paceByClips: config.paceByClips,
   seed: config.simSeed,
   autostart: config.simAutostart,

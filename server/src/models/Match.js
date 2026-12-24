@@ -19,6 +19,11 @@ const matchSchema = new mongoose.Schema(
     _id: { type: String }, // readable ids such as "demo"
     title: { type: String, required: true },
     teams: { type: [String], required: true }, // [batting first, batting second]
+    // Shirt colours of the current cycle: { [team]: 'red' | 'yellow' }.
+    kits: { type: mongoose.Schema.Types.Mixed, default: null },
+    // { status: 'open' | 'done', closesAt, winner, decision: 'bat' | 'field' }, or null when the
+    // match is played without a toss (lib/toss.js).
+    toss: { type: mongoose.Schema.Types.Mixed, default: null },
     // Optional: { [team]: [11 player names in batting order] }. Enables batter/bowler on balls.
     squads: { type: mongoose.Schema.Types.Mixed, default: null },
     // Optional: { [team]: { captain, viceCaptain, players: { [name]: skills } } } (sim/profiles.js).
