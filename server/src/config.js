@@ -64,6 +64,7 @@ export function getConfig() {
     summaryTimeoutMs: Number(process.env.SUMMARY_TIMEOUT_MS) || 8000,
     llmModerationTimeoutMs: Number(process.env.LLM_MODERATION_TIMEOUT_MS) || 1500,
     production: isProduction(),
+    development: (process.env.NODE_ENV ?? '').trim() === 'development',
     corsOrigins: corsOrigins(),
     keepAliveUrl: process.env.KEEPALIVE_URL || undefined,
     keepAliveIntervalMs: Number(process.env.KEEPALIVE_INTERVAL_MS) || 10 * 60_000,

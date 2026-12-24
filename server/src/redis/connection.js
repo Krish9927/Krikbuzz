@@ -15,9 +15,12 @@ export async function connectRedis({ url, prefix = '', log = console, startupRet
     socket: {
       reconnectStrategy: (retries, cause) =>
         !connected && retries >= startupRetries
-          ? new Error(
-              `Redis is not reachable at ${url} (${cause?.message ?? 'no answer'}). ` +
-                'Start it with `npm run redis:up`, or leave REDIS_URL empty to run without Redis.',
+          ? Object.assign(
+              new Error(
+                `Redis is not reachable at ${url} (${cause?.message ?? 'no answer'}). ` +
+                  'Start it with `npm run redis:up`, or leave REDIS_URL empty to run without Redis.',
+              ),
+              { code: cause?.code },
             )
           : Math.min(100 * 2 ** retries, 3000),
     },
@@ -36,6 +39,26 @@ export async function connectRedis({ url, prefix = '', log = console, startupRet
       await Promise.allSettled([subscriber.close(), client.close()]);
     },
   };
+}
+
+/** Network errors that mean "no Redis there", as opposed to a wrong password or a bad URL. */
+const UNREACHABLE = new Set(['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH']);
+
+/**
+ * connectRedis for local development: when Redis isn't running, warns and returns null so the
+ * server boots as a single instance instead of crashing. Any other error is still thrown.
+ */
+export async function connectRedisOrNull(options) {
+  try {
+    return await connectRedis(options);
+  } catch (err) {
+    if (!UNREACHABLE.has((err.originalError ?? err).code)) throw err;
+    (options.log ?? console).warn(
+      '[redis] Not running, so continuing WITHOUT Redis as a single instance (development only). ' +
+        'To use Redis: `npm run redis:up`, then restart the server.',
+    );
+    return null;
+  }
 }
 
 /** Runs a Lua script with EVAL. Scripts here are tiny, so caching with EVALSHA is not worth it. */

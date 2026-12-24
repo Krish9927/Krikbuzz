@@ -493,6 +493,8 @@ All keys and channels get `REDIS_PREFIX` in front. Redis 6.2 or newer is require
 - **Failure behaviour:** when Redis is unreachable, rate limits fail open, the leaderboard reads
   MongoDB, and the simulator stops (no leader). The live hub can't work without Redis in this
   mode.
+- **Redis missing at startup:** the server exits with an error, except with
+  `NODE_ENV=development`, where it warns and runs as a single instance without Redis.
 
 **Run two instances locally** with Docker:
 

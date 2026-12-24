@@ -9,7 +9,7 @@ import { attachWebSocket } from './realtime/wsServer.js';
 import { createLlm, setLlm } from './ai/llm.js';
 import { originMatcher } from './middleware/cors.js';
 import { startKeepAlive } from './lib/keepAlive.js';
-import { connectRedis } from './redis/connection.js';
+import { connectRedis, connectRedisOrNull } from './redis/connection.js';
 import { createRedisHub } from './realtime/redisHub.js';
 import { setHub } from './realtime/hub.js';
 import { createRedisLeaderboard } from './redis/leaderboard.js';
@@ -55,7 +55,12 @@ setSummaryTimeout(config.summaryTimeoutMs);
 
 let redis = null;
 if (config.redisUrl) {
-  redis = await connectRedis({ url: config.redisUrl, prefix: config.redisPrefix });
+  // Several instances without a shared Redis would each run the simulator, so only an explicit
+  // development environment may continue without it.
+  const connect = config.development ? connectRedisOrNull : connectRedis;
+  redis = await connect({ url: config.redisUrl, prefix: config.redisPrefix });
+}
+if (redis) {
   setHub(createRedisHub(redis));
   chatLimiter.useRedis(redis);
   askLimiter.useRedis(redis);
@@ -66,7 +71,7 @@ if (config.redisUrl) {
   console.log(
     `Redis: hub, rate limits, leaderboard and leader lock shared (instance ${config.instanceId})`,
   );
-} else {
+} else if (!config.redisUrl) {
   console.log('Redis: REDIS_URL not set, running as a single instance');
 }
 
