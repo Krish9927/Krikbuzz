@@ -212,10 +212,22 @@ h2 {
     transform: none;
   }
 }
-/* Fills the space between the links. Where that is too narrow for the name, it stays empty. */
+/* Both sides grow equally, so the name sits in the middle of the page. They never get narrower
+   than their buttons. */
+.header-side {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  flex: 1 0 0;
+  min-width: max-content;
+}
+.header-side-end {
+  justify-content: flex-end;
+}
+/* Gives way when space runs out. Where it is too narrow for the name, it stays empty. */
 .header-show {
   container-type: inline-size;
-  flex: 1;
+  flex: 0 1 14rem;
   min-width: 0;
   text-align: center;
   font-weight: 800;
@@ -2257,23 +2269,6 @@ h2 {
 }
 
 /* ---- Notifications ---------------------------------------------------------------------- */
-.alert-toggle .link-button {
-  padding: 0.35rem 0.9rem;
-  border: 1px solid rgb(255 221 130 / 30%);
-  border-radius: 999px;
-  background: linear-gradient(120deg, #14211c, #22342c);
-  text-decoration: none;
-  transition:
-    border-color 200ms,
-    box-shadow 200ms;
-}
-.alert-toggle .link-button:hover {
-  border-color: var(--gold);
-  box-shadow: 0 0 16px rgb(255 210 31 / 35%);
-}
-.alert-toggle [aria-pressed='true'] {
-  border-color: var(--accent);
-}
 .alert-bell {
   display: inline-block;
   transform-origin: 50% 10%;
@@ -2338,22 +2333,18 @@ h2 {
 }
 .header-slot {
   display: flex;
-  margin-left: auto;
+}
+.header-slot:empty {
+  display: none;
 }
 .header .alert-toggle {
   margin: 0;
 }
-.sound-button,
-.header .alert-toggle .link-button {
-  flex: none;
-  min-height: 40px;
-  white-space: nowrap;
-}
 .stadium {
   animation: rise 600ms ease-out;
 }
-@media (max-width: 40rem) {
-  /* The bell alone on phones; its label stays for screen readers. */
+@media (max-width: 64rem) {
+  /* Icons alone on phones and tablets; the labels stay for screen readers. */
   .header .alert-label {
     position: absolute;
     width: 1px;
@@ -2398,17 +2389,82 @@ h2 {
 #main {
   flex: 1 0 auto;
 }
-.header-matches {
-  padding: 0.35rem 0.9rem;
-  border-radius: 999px;
-  color: var(--gold);
-  font-weight: 700;
+/* Header buttons: one shape. Solid ball red for the main action (Sign up), an outline for the rest;
+   Matches is a plain link with a gold line under the current page. */
+.header-matches,
+.header-button,
+.header .link-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  flex: none;
+  min-height: 40px;
+  padding: 0 1rem;
+  border: 1px solid #3b5147;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.2;
   text-decoration: none;
-  transition: background-color 200ms;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 150ms,
+    border-color 150ms;
 }
-.header-matches:hover,
+.header-button:hover,
+.header .link-button:hover {
+  border-color: #6d8a7d;
+  background: rgb(255 255 255 / 7%);
+}
+.header .link-button[aria-pressed='true'] .header-icon {
+  color: var(--gold);
+}
+.header .header-button-main {
+  border-color: var(--ball);
+  background: var(--ball);
+  color: #fff;
+}
+.header .header-button-main:hover {
+  border-color: #a81726;
+  background: #a81726;
+}
+.header-matches {
+  padding: 0 0.25rem;
+  border-width: 2px 0;
+  border-color: transparent;
+  border-radius: 0;
+}
+.header-matches:hover {
+  color: var(--gold);
+}
 .header-matches[aria-current='page'] {
-  background: rgb(255 210 31 / 14%);
+  border-bottom-color: var(--gold);
+}
+.header-icon {
+  display: block;
+  width: 1.15rem;
+  height: 1.15rem;
+}
+/* The same solid red for the main action of the login pages. */
+.auth-form .button {
+  border-radius: 8px;
+  background: var(--ball);
+  color: #fff;
+}
+.auth-form .button:hover:not(:disabled) {
+  background: #a81726;
+}
+.form-notice {
+  margin: 0 0 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: rgb(61 220 132 / 10%);
 }
 .footer {
   padding: 0.6rem 1rem;
@@ -2438,18 +2494,12 @@ h2 {
   .header nav {
     gap: 0.5rem;
   }
-  .header-matches {
-    padding-inline: 0.3rem;
-  }
   .header :is(a, button) {
     font-size: 0.85rem;
     white-space: nowrap;
   }
-  .header .button-small {
-    padding-inline: 0.7rem;
-  }
-  .header .alert-toggle .link-button {
-    padding-inline: 0.6rem;
+  .header :is(.header-button, .link-button) {
+    padding-inline: 0.65rem;
   }
 }
 @media (max-width: 22.5rem) {
@@ -2531,9 +2581,6 @@ h2 {
   background: none;
   color: #fff;
 }
-.home-board .match-card:is(:hover, :focus-visible) .match-card-go {
-  text-decoration: underline;
-}
 .home-board .match-card p {
   margin: 0;
 }
@@ -2571,10 +2618,85 @@ h2 {
   font-size: 1.4cqw;
   line-height: 1.2;
 }
+/* The whole card is the link; this is its button. The ball rolls to the other end on hover. */
 .match-card-go {
+  --ball-size: 1.35em;
+  position: relative;
+  align-self: flex-start;
+  overflow: hidden;
+  padding: 0.42em 1.1em 0.42em 2.25em;
+  border-radius: 0.5em;
+  background: var(--ball);
+  color: #fff;
   font-size: 1.4cqw;
   font-weight: 700;
-  color: var(--accent);
+  line-height: 1.3;
+  white-space: nowrap;
+  transition: background-color 200ms;
+}
+.match-card-ball {
+  position: absolute;
+  top: calc(50% - var(--ball-size) / 2);
+  left: 0.5em;
+  width: var(--ball-size);
+  height: var(--ball-size);
+  transition: left 450ms cubic-bezier(0.3, 0, 0.2, 1);
+}
+.match-card-ball svg {
+  display: block;
+}
+.match-card-ball .ball-seam {
+  transform-origin: 50px 50px;
+}
+.match-card-go-label {
+  display: inline-block;
+  transition: transform 450ms cubic-bezier(0.3, 0, 0.2, 1);
+}
+.match-card:is(:hover, :focus-visible) .match-card-go {
+  background: #a81726;
+}
+.match-card:is(:hover, :focus-visible) .match-card-ball {
+  left: calc(100% - var(--ball-size) - 0.5em);
+}
+.match-card:is(:hover, :focus-visible) .match-card-go-label {
+  transform: translateX(-1.15em);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .match-card-ball .ball-seam {
+    animation: auth-spin 2.4s linear infinite;
+  }
+  .match-card:is(:hover, :focus-visible) .ball-seam {
+    animation-duration: 700ms;
+  }
+  /* A band of light across the button every few seconds. */
+  .match-card-go::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      105deg,
+      transparent 35%,
+      rgb(255 255 255 / 32%) 50%,
+      transparent 65%
+    );
+    transform: translateX(-100%);
+    animation: go-shine 4s ease-in-out 1s infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .match-card-ball,
+  .match-card-go-label {
+    transition: none;
+  }
+}
+@keyframes go-shine {
+  0% {
+    transform: translateX(-100%);
+  }
+  30%,
+  100% {
+    transform: translateX(100%);
+  }
 }
 .home-board :is(.state, .card:not(.match-card)) {
   padding: 0.5rem;

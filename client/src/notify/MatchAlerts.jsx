@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
+import { HeaderIcon } from '../components/HeaderIcon.jsx';
 import { ALERT_TYPES } from './matchAlerts.js';
 
 /** Bell button for match alerts, the events to alert on, and a note when the browser blocks. */
@@ -29,7 +30,7 @@ export function MatchAlertSettings({
           className={on ? 'alert-bell alert-bell-on' : 'alert-bell'}
           aria-hidden="true"
         >
-          {on ? '🔔' : '🔕'}
+          <HeaderIcon name="bell" off={!on} />
         </span>{' '}
         <span className="alert-label">Match alerts {on ? 'on' : 'off'}</span>
       </button>
