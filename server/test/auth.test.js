@@ -56,10 +56,12 @@ describe('POST /api/auth/signup', () => {
   });
 
   it.each([
-    ['missing email', { password: 'password123' }],
-    ['invalid email', { email: 'not-an-email', password: 'password123' }],
-    ['short password', { email: 'a@b.co', password: 'short' }],
-    ['missing password', { email: 'a@b.co' }],
+    ['missing name', { email: 'a@b.co', password: 'password123' }],
+    ['blank name', { name: '   ', email: 'a@b.co', password: 'password123' }],
+    ['missing email', { name: 'Rohit', password: 'password123' }],
+    ['invalid email', { name: 'Rohit', email: 'not-an-email', password: 'password123' }],
+    ['short password', { name: 'Rohit', email: 'a@b.co', password: 'short' }],
+    ['missing password', { name: 'Rohit', email: 'a@b.co' }],
     ['empty body', {}],
   ])('400: %s', async (_name, body) => {
     const res = await signup(body);

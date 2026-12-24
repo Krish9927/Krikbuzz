@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client.js';
+import { CricketBall } from '../components/CricketBall.jsx';
 import { HomeStage } from '../components/HomeStage.jsx';
 import { SkeletonList, ErrorState, EmptyState, LiveBadge } from '../components/States.jsx';
 
@@ -29,7 +30,12 @@ function MatchCard({ match }) {
             </p>
           )
         )}
-        <span className="match-card-go">Watch match →</span>
+        <span className="match-card-go">
+          <span className="match-card-ball" aria-hidden="true">
+            <CricketBall colour="white" />
+          </span>
+          <span className="match-card-go-label">Watch match</span>
+        </span>
       </Link>
     </li>
   );

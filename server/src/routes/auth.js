@@ -3,19 +3,35 @@ import { z } from 'zod';
 import { User } from '../models/User.js';
 import { hashPassword, checkPassword, signToken } from '../lib/auth.js';
 import { sendError } from '../lib/errors.js';
+import { getConfig } from '../config.js';
+import { getMailer } from '../lib/mailer.js';
+import { createRateLimiter } from '../lib/rateLimit.js';
+import { createReset, resetEmail, resetLink, resetPassword } from '../lib/passwordReset.js';
 
 const email = z.string().trim().toLowerCase().pipe(z.email());
 
+const password = z.string().min(8).max(100);
+
 // z.object strips unknown keys, so a "role" in the body is ignored.
 const signupSchema = z.object({
-  name: z.string().trim().max(50).optional(),
+  name: z.string({ error: 'Enter your name.' }).trim().min(1, 'Enter your name.').max(50),
   email,
-  password: z.string().min(8).max(100),
+  password,
 });
 
 const loginSchema = z.object({
   email,
   password: z.string().min(1),
+});
+
+const forgotSchema = z.object({ email });
+const resetSchema = z.object({ token: z.string().min(1).max(200), password });
+
+/** 3 reset emails per 15 minutes per address, counted whether or not it is registered. */
+export const forgotLimiter = createRateLimiter({
+  limit: 3,
+  windowMs: 15 * 60_000,
+  name: 'forgot',
 });
 
 function validate(schema, body, res) {
@@ -39,7 +55,7 @@ authRouter.post('/signup', async (req, res) => {
   let user;
   try {
     user = await User.create({
-      name: data.name ?? '',
+      name: data.name,
       email: data.email,
       passwordHash: await hashPassword(data.password),
       role: 'fan',
@@ -64,4 +80,46 @@ authRouter.post('/login', async (req, res) => {
   }
 
   res.json({ token: signToken(user), user: user.toPublic() });
+});
+
+// Always the same answer, sent before the email goes out, so neither the reply nor its timing
+// tells whether an address is registered.
+authRouter.post('/forgot-password', async (req, res) => {
+  const data = validate(forgotSchema, req.body, res);
+  if (!data) return;
+
+  const { clientUrl, development } = getConfig();
+  const mailer = getMailer();
+  if (!clientUrl || (!mailer && !development)) {
+    return sendError(res, 503, 'EMAIL_UNAVAILABLE', "Password reset isn't available right now");
+  }
+  const limit = await forgotLimiter.hit(data.email);
+  if (!limit.allowed) {
+    res.set('Retry-After', String(limit.retryAfterSec));
+    return sendError(res, 429, 'RATE_LIMITED', 'Too many reset requests. Try again in 15 minutes.');
+  }
+
+  const reset = await createReset(data.email);
+  res.json({ ok: true });
+  if (!reset) return;
+
+  const link = resetLink(clientUrl, reset.token);
+  if (!mailer) {
+    console.log(`[mail] SMTP_HOST is not set. Password reset link: ${link}`);
+    return;
+  }
+  try {
+    await mailer.send({ to: reset.user.email, ...resetEmail({ name: reset.user.name, link }) });
+  } catch (err) {
+    console.error(`[mail] Could not send the password reset email: ${err.message}`);
+  }
+});
+
+authRouter.post('/reset-password', async (req, res) => {
+  const data = validate(resetSchema, req.body, res);
+  if (!data) return;
+  if (!(await resetPassword(data.token, data.password))) {
+    return sendError(res, 400, 'INVALID_RESET_TOKEN', 'This reset link is invalid or has expired');
+  }
+  res.json({ ok: true });
 });

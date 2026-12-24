@@ -30,6 +30,8 @@ Errors always look like `{ "error": { "code": "...", "message": "...", "details"
 | GET    | `/api/health`                    | -              | `200 { status: "ok" }`    |                         |
 | POST   | `/api/auth/signup`               | -              | `201 { token, user }`     | 400, 409                |
 | POST   | `/api/auth/login`                | -              | `200 { token, user }`     | 400, 401                |
+| POST   | `/api/auth/forgot-password`      | -              | `200 { ok: true }`        | 400, 429, 503           |
+| POST   | `/api/auth/reset-password`       | -              | `200 { ok: true }`        | 400                     |
 | GET    | `/api/me`                        | Bearer         | `200 { user }`            | 401                     |
 | GET    | `/api/matches`                   | -              | `200 { matches }`         |                         |
 | GET    | `/api/matches/:id/balls?since=N` | -              | `200 { balls }`           | 404                     |
@@ -44,7 +46,18 @@ Errors always look like `{ "error": { "code": "...", "message": "...", "details"
 | POST   | `/api/admin/cleanup`             | Bearer (admin) | `200 { cleanup }`         | 400, 401, 403, 409      |
 
 `user` is `{ id, name, email, role }`, with `role` either `fan` or `admin`. Signup body:
-`{ name?, email, password }` (password 8–100 characters). Login body: `{ email, password }`.
+`{ name, email, password }` (name 1–50 characters, password 8–100 characters). Login body: `{ email, password }`.
+
+**Forgotten password:** `forgot-password` takes `{ email }` and emails a link through SMTP
+(Nodemailer, `SMTP_*`, `MAIL_FROM` and `CLIENT_URL` in `.env`). `reset-password` takes
+`{ token, password }`.
+
+- The link works once, for 30 minutes. Only a hash of its token is stored.
+- The answer is the same for unknown emails. The limit is 3 requests per 15 minutes per email.
+- Admin accounts get no link; their password is managed on the server.
+- Without `SMTP_HOST`, the link is printed in the server terminal with `NODE_ENV=development`.
+  Anywhere else the answer is `503 EMAIL_UNAVAILABLE`.
+- Logins on other devices stay valid until their token expires (`JWT_EXPIRES_IN`).
 
 `matches` always includes `demo` first. Each item is
 `{ id, title, teams, status, cycle, result, lastSeq, score: { innings, battingTeam, runs, wickets, overs, target } }`.
@@ -299,12 +312,14 @@ In development Vite proxies `/api` and `/ws` to `VITE_API_URL`, so the browser s
 A production build calls `VITE_API_URL` directly and opens the feed at `VITE_WS_URL` (derived from
 `VITE_API_URL` when empty). See [DEPLOY.md](DEPLOY.md).
 
-| Route          | Screen                                          |
-| -------------- | ----------------------------------------------- |
-| `/`            | Match list: LIVE badge, score, target or result |
-| `/login`       | Log in                                          |
-| `/signup`      | Sign up (name optional)                         |
-| `/matches/:id` | Match centre (below)                            |
+| Route              | Screen                                          |
+| ------------------ | ----------------------------------------------- |
+| `/`                | Match list: LIVE badge, score, target or result |
+| `/login`           | Log in                                          |
+| `/signup`          | Sign up                                         |
+| `/forgot-password` | Ask for a reset link by email                   |
+| `/reset-password`  | Choose a new password (opened from the email)   |
+| `/matches/:id`     | Match centre (below)                            |
 
 - **Auth** (`src/auth/AuthContext.jsx`): `{ token, user }` lives in React state and is mirrored to
   `localStorage`, so a reload stays logged in. A stored token is checked against `/api/me` and
@@ -493,6 +508,8 @@ All keys and channels get `REDIS_PREFIX` in front. Redis 6.2 or newer is require
 - **Failure behaviour:** when Redis is unreachable, rate limits fail open, the leaderboard reads
   MongoDB, and the simulator stops (no leader). The live hub can't work without Redis in this
   mode.
+- **Redis missing at startup:** the server exits with an error, except with
+  `NODE_ENV=development`, where it warns and runs as a single instance without Redis.
 
 **Run two instances locally** with Docker:
 

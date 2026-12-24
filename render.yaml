@@ -33,6 +33,19 @@ services:
       # Comma separated browser origins allowed to call the API and open the feed.
       - key: CORS_ORIGINS # e.g. https://krikbuzz.vercel.app,https://krikbuzz-*.vercel.app
         sync: false
+      # Password reset emails; off until SMTP_HOST and CLIENT_URL are set.
+      - key: CLIENT_URL # e.g. https://krikbuzz.vercel.app
+        sync: false
+      - key: SMTP_HOST # e.g. smtp.gmail.com
+        sync: false
+      - key: SMTP_PORT
+        value: '587'
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS # Gmail: an app password
+        sync: false
+      - key: MAIL_FROM # optional, e.g. Krikbuzz Live <you@gmail.com>
+        sync: false
       - key: BALL_INTERVAL_MS
         value: '2500'
       - key: SIM_SEED

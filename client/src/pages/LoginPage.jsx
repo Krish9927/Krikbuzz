@@ -1,6 +1,7 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { validateLogin } from '../auth/validation.js';
+import { AuthStage } from '../components/AuthStage.jsx';
 import { FormField } from '../components/FormField.jsx';
 import { useAuthForm, fieldErrorsFrom } from './useAuthForm.js';
 
@@ -31,13 +32,22 @@ export function LoginPage() {
   }
 
   return (
-    <main className="page page-narrow">
-      <h1>Log in</h1>
+    <AuthStage
+      title="Log in"
+      lead="Get back to your predictions and the match chat."
+      slogan="Take your guard"
+      submitting={form.submitting}
+    >
       <form
         onSubmit={onSubmit}
         noValidate
         aria-describedby={form.formError ? 'form-error' : undefined}
       >
+        {location.state?.notice && !form.formError && (
+          <p className="form-notice" role="status">
+            {location.state.notice}
+          </p>
+        )}
         {form.formError && (
           <p id="form-error" className="form-error" role="alert">
             {form.formError}
@@ -55,8 +65,11 @@ export function LoginPage() {
         </button>
       </form>
       <p className="form-footer">
+        <Link to="/forgot-password">Forgot password?</Link>
+      </p>
+      <p className="form-footer">
         New here? <Link to="/signup">Create an account</Link>
       </p>
-    </main>
+    </AuthStage>
   );
 }

@@ -64,7 +64,17 @@ export function getConfig() {
     summaryTimeoutMs: Number(process.env.SUMMARY_TIMEOUT_MS) || 8000,
     llmModerationTimeoutMs: Number(process.env.LLM_MODERATION_TIMEOUT_MS) || 1500,
     production: isProduction(),
+    development: (process.env.NODE_ENV ?? '').trim() === 'development',
     corsOrigins: corsOrigins(),
+    // Password reset emails: SMTP login, sender, and where the client runs (for the link).
+    smtp: {
+      host: process.env.SMTP_HOST || '',
+      port: Number(process.env.SMTP_PORT) || 587,
+      user: process.env.SMTP_USER || '',
+      pass: process.env.SMTP_PASS || '',
+      from: process.env.MAIL_FROM || '',
+    },
+    clientUrl: process.env.CLIENT_URL || (isProduction() ? '' : 'http://localhost:5173'),
     keepAliveUrl: process.env.KEEPALIVE_URL || undefined,
     keepAliveIntervalMs: Number(process.env.KEEPALIVE_INTERVAL_MS) || 10 * 60_000,
     // Redis: shared hub, rate limits, leaderboard and simulator leader lock. Unset = one instance.

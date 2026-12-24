@@ -52,7 +52,7 @@ export function AuthProvider({ children }) {
     async ({ name, email, password }) => {
       const data = await api('/api/auth/signup', {
         method: 'POST',
-        body: { ...(name.trim() && { name: name.trim() }), email, password },
+        body: { name: name.trim(), email, password },
       });
       save({ token: data.token, user: data.user });
       return data.user;

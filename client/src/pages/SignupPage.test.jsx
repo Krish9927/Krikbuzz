@@ -10,7 +10,7 @@ const setup = () => {
   renderAt('/signup', <SignupPage />);
   return {
     u: userEvent.setup(),
-    name: screen.getByLabelText('Name (optional)'),
+    name: screen.getByLabelText('Name'),
     email: screen.getByLabelText('Email'),
     password: screen.getByLabelText('Password'),
     submit: screen.getByRole('button', { name: 'Sign up' }),
@@ -33,7 +33,8 @@ describe('SignupPage', () => {
 
   it('validates email and password length before calling the server', async () => {
     const fetch = mockFetch({});
-    const { u, email, password, submit } = setup();
+    const { u, name, email, password, submit } = setup();
+    await u.type(name, 'Rohit');
     await u.type(email, 'fan@example.com');
     await u.type(password, 'short');
     await u.click(submit);
@@ -53,7 +54,8 @@ describe('SignupPage', () => {
         { error: { code: 'EMAIL_TAKEN', message: 'Email is already registered' } },
       ],
     });
-    const { u, email, password, submit } = setup();
+    const { u, name, email, password, submit } = setup();
+    await u.type(name, 'Rohit');
     await u.type(email, 'taken@example.com');
     await u.type(password, 'password123');
     await u.click(submit);
@@ -76,7 +78,8 @@ describe('SignupPage', () => {
         },
       ],
     });
-    const { u, email, password, submit } = setup();
+    const { u, name, email, password, submit } = setup();
+    await u.type(name, 'Rohit');
     await u.type(email, 'odd@example.com');
     await u.type(password, 'password123');
     await u.click(submit);
@@ -104,17 +107,16 @@ describe('SignupPage', () => {
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY)).token).toBe('jwt-2');
   });
 
-  it('leaves out an empty name', async () => {
-    const user = { id: 'u3', name: '', email: 'n@example.com', role: 'fan' };
-    const fetch = mockFetch({
-      'POST /api/auth/signup': () => [201, { token: 't', user }],
-      'GET /api/me': () => [200, { user }],
-    });
-    const { u, email, password, submit } = setup();
+  it('requires a name', async () => {
+    const fetch = mockFetch({});
+    const { u, name, email, password, submit } = setup();
+    await u.type(name, '  ');
     await u.type(email, 'n@example.com');
     await u.type(password, 'password123');
     await u.click(submit);
-    await screen.findByText('Home page');
-    expect(sentBody(fetch, '/api/auth/signup')).not.toHaveProperty('name');
+    expect(screen.getByText('Enter your name.')).toBeInTheDocument();
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(name).toHaveFocus();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

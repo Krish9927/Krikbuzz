@@ -1,6 +1,7 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { validateSignup, PASSWORD_MIN } from '../auth/validation.js';
+import { AuthStage } from '../components/AuthStage.jsx';
 import { FormField } from '../components/FormField.jsx';
 import { useAuthForm, fieldErrorsFrom } from './useAuthForm.js';
 
@@ -31,8 +32,12 @@ export function SignupPage() {
   }
 
   return (
-    <main className="page page-narrow">
-      <h1>Create your account</h1>
+    <AuthStage
+      title="Create your account"
+      lead="Predict overs, chat with fans and climb the leaderboard."
+      slogan="Join the team"
+      submitting={form.submitting}
+    >
       <form
         onSubmit={onSubmit}
         noValidate
@@ -44,7 +49,7 @@ export function SignupPage() {
           </p>
         )}
         <FormField
-          label="Name (optional)"
+          label="Name"
           type="text"
           autoComplete="nickname"
           hint="Shown to other fans in chat and on the leaderboard."
@@ -65,6 +70,6 @@ export function SignupPage() {
       <p className="form-footer">
         Already have an account? <Link to="/login">Log in</Link>
       </p>
-    </main>
+    </AuthStage>
   );
 }
