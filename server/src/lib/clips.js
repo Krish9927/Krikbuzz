@@ -1,12 +1,14 @@
 import { createRng, seedFrom } from '../sim/rng.js';
 import { isRainMatch } from '../sim/conditions.js';
+import { kitOf } from './matches.js';
 
 // Which animations a ball plays, and for how long. The server decides, so every fan sees the same
 // thing and the simulator can wait for the clips before it bowls the next ball.
 
 /**
- * Length in ms of each video in client/public/clips/<type>.mp4. A test compares these with the
- * files, so replacing a video with a longer one cannot silently bring the next ball too early.
+ * Length in ms of each video in client/public/clips/<kit>/<type>.mp4, where the kit (red or
+ * yellow) is the batting side's. A test compares these with the files, so replacing a video with
+ * a longer one cannot silently bring the next ball too early.
  */
 export const CLIP_MS = {
   dot: 4100,
@@ -32,6 +34,9 @@ export const CLIP_MS = {
   batwin: 5000,
   bowlwin: 5000,
 };
+
+/** Length of toss-red.mp4 and toss-yellow.mp4, named after the side that wins the toss. */
+export const TOSS_CLIP_MS = 5000;
 
 /** Breathing space after the last clip, which also absorbs network delay. */
 export const CLIP_GAP_MS = 600;
@@ -94,13 +99,14 @@ function breakScene({ ball, state, match, overBreakMs }) {
 }
 
 /**
- * The scenes for one stored ball, in playing order: [{ type, ms, loop? }]. The first is always
- * the delivery. `state` is the innings after the ball, `match` the match after it.
+ * The scenes for one stored ball, in playing order: [{ type, ms, kit, loop? }]. The first is
+ * always the delivery. `state` is the innings after the ball, `match` the match after it.
  */
 export function scenesFor({ ball, state, match, overBreakMs = 0 }) {
-  return [clip(deliveryClip(ball)), breakScene({ ball, state, match, overBreakMs })].filter(
-    Boolean,
-  );
+  const kit = kitOf(match, match.teams[ball.innings - 1]); // the batting side's
+  return [clip(deliveryClip(ball)), breakScene({ ball, state, match, overBreakMs })]
+    .filter(Boolean)
+    .map((scene) => ({ ...scene, kit }));
 }
 
 /** How long the clips take, the gap after them included. */

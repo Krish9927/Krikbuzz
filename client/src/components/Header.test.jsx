@@ -35,7 +35,7 @@ describe('Header log out', () => {
     logOut();
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
     expect(screen.getByText('Goodbye, Asha Rao')).toBeInTheDocument();
-    expect(video().getAttribute('src')).toBe('/clips/caught.mp4');
+    expect(video().getAttribute('src')).toBe('/clips/red/caught.mp4');
     fireEvent.playing(video());
     act(() => vi.advanceTimersByTime(START_MS * 2)); // a playing video is not cut short
     expect(farewell()).toBeInTheDocument();

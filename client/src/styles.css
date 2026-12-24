@@ -1854,6 +1854,97 @@ h2 {
     transform: scaleX(0);
   }
 }
+.stadium-board .board-head > b {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.shirt {
+  flex: none;
+  width: 1.4em;
+  height: 1.4em;
+  fill: #e02b2b;
+  stroke: #fff;
+  stroke-width: 1;
+}
+.shirt-yellow {
+  fill: #ffd21f;
+}
+
+/* The toss: call it on the stadium screen (match/TossBoard.jsx). Its video shows the result on
+   that same screen, so the board steps aside while it plays. */
+.stadium-flip .stadium-board {
+  display: none;
+}
+.stadium-board.toss-board {
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr 3.6fr 1.2fr;
+}
+.stadium-board .toss-time {
+  text-transform: none;
+  font-size: 1.6cqw;
+  color: #ffd21f;
+}
+.stadium-board .toss-teams {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: stretch;
+  gap: 1cqw;
+  padding: 0.9cqw 1cqw;
+}
+.toss-team {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.4cqw;
+  min-width: 0;
+  padding: 0.5cqw;
+  border: 0.25cqw solid #3c5248;
+  border-radius: 0.8cqw;
+  background: #182620;
+  color: #fff;
+  font: inherit;
+  font-size: 1.5cqw;
+  font-weight: 800;
+  white-space: normal;
+  cursor: pointer;
+  transition:
+    border-color 150ms,
+    background 150ms;
+}
+.toss-team .shirt {
+  width: 5cqw;
+  height: 5cqw;
+}
+.toss-team:disabled {
+  cursor: default;
+}
+.toss-team:not(:disabled):hover {
+  background: #22362d;
+}
+.toss-team-red[aria-pressed='true'] {
+  border-color: #ff5a5a;
+  background: #4a1414;
+}
+.toss-team-yellow[aria-pressed='true'] {
+  border-color: #ffd21f;
+  background: #4a3a00;
+}
+.stadium-board .toss-note {
+  justify-content: center;
+  font-size: 1.3cqw;
+  font-weight: 600;
+}
+.toss-note p {
+  margin: 0;
+}
+.toss-note a {
+  color: #ffd21f;
+}
+.toss-result {
+  margin: 0 0 0.75rem;
+  font-weight: 600;
+}
 /* On a phone the screen in the video is too small to read: it keeps the score, and the full
    board moves under the video. */
 @container (max-width: 44rem) {
@@ -1865,6 +1956,39 @@ h2 {
     font-weight: 900;
     line-height: 1;
     color: #ffd21f;
+  }
+  .stadium-toss .stadium-mini {
+    display: none;
+  }
+  .stadium-flip .stadium-board {
+    display: grid;
+  }
+  .stadium-board.toss-board {
+    grid-template-columns: 1fr;
+    grid-template-rows: none;
+  }
+  .stadium-board .toss-time {
+    font-size: 1.25rem;
+  }
+  .stadium-board .toss-teams {
+    gap: 0.6rem;
+    padding: 0.75rem;
+  }
+  .toss-team {
+    gap: 0.35rem;
+    min-height: 6rem;
+    padding: 0.5rem;
+    border-width: 2px;
+    border-radius: 10px;
+    font-size: 1rem;
+  }
+  .toss-team .shirt {
+    width: 3rem;
+    height: 3rem;
+  }
+  .stadium-board .toss-note {
+    text-align: center;
+    font-size: 0.9rem;
   }
   .stadium-mini small {
     font-size: 3.4cqw;

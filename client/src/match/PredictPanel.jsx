@@ -173,6 +173,24 @@ export function ResultToast({ toast, onDismiss }) {
   }, [toast, onDismiss]);
 
   if (!toast) return null;
+  if (toast.toss) {
+    return (
+      <div
+        key={toast.at}
+        className={`toast toast-${toast.points > 0 ? 'win' : 'miss'}`}
+        role="status"
+        data-testid="result-toast"
+      >
+        <p>
+          <strong>{toast.winner} won the toss.</strong> You picked {toast.team}:{' '}
+          {toast.points > 0 ? `+${toast.points} points` : 'no points'}.
+        </p>
+        <button type="button" className="link-button" onClick={onDismiss}>
+          Dismiss
+        </button>
+      </div>
+    );
+  }
   const hasMarkets = toast.markets && Object.keys(toast.markets).length > 0;
   const tone = toast.points >= POINTS_EXACT ? 'win' : toast.points > 0 ? 'near' : 'miss';
   const won = toast.points > 0 ? `+${toast.points} points` : 'no points';

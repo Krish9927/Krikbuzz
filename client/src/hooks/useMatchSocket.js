@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { wsUrl } from '../config.js';
+import { stampToss } from '../match/toss.js';
 
 /** Close codes the server uses for requests that will never succeed: don't reconnect. */
 export const PERMANENT_CLOSE_CODES = new Set([4400, 4401, 4404]);
@@ -85,6 +86,7 @@ export function useMatchSocket(matchId, options = {}) {
       switch (msg.type) {
         case 'hello':
         case 'cycle':
+        case 'toss':
           update((s) => ({ ...s, match: msg.match ?? s.match }));
           break;
         case 'ball': {
@@ -163,7 +165,7 @@ export function useMatchSocket(matchId, options = {}) {
       ws.onmessage = (event) => {
         let msg;
         try {
-          msg = JSON.parse(event.data);
+          msg = stampToss(JSON.parse(event.data));
         } catch {
           return;
         }

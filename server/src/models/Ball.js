@@ -18,6 +18,9 @@ const ballSchema = new mongoose.Schema(
     // On a wicket: bowled, caught, lbw, runout or stumped (balls stored before this have none).
     dismissal: { type: String, default: null },
     scoreAfter: { runs: Number, wickets: Number, overs: String },
+    // The next match has other sides, so the ball itself says who played (used by the archive).
+    battingTeam: { type: String, default: null },
+    bowlingTeam: { type: String, default: null },
     batter: { type: String, default: null }, // on strike for this delivery
     bowler: { type: String, default: null },
     // Alert-worthy moments, most important first: wicket, hattrick, hundred, fifty, six, four.

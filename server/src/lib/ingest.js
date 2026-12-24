@@ -84,6 +84,8 @@ export async function ingestBall(matchId, outcome, { overBreakMs = 0 } = {}) {
     const batterNow = players.batter && stats.after?.batters?.[players.batter];
     const doc = await Ball.create({
       ...ball,
+      battingTeam: current.battingTeam,
+      bowlingTeam: current.bowlingTeam,
       ...players,
       events: ballEvents(ball, { ...stats, ...players }),
       batterScore: batterNow ? { runs: batterNow.runs, balls: batterNow.balls } : null,
@@ -135,7 +137,12 @@ export async function ingestBall(matchId, outcome, { overBreakMs = 0 } = {}) {
           matchId,
           cycle: match.cycle,
           after: summary,
-          hints: { status: 'completed', result: updated.result, endedAt: updated.completedAt },
+          hints: {
+            status: 'completed',
+            result: updated.result,
+            endedAt: updated.completedAt,
+            teams: updated.teams, // the next toss may swap them before the archive is written
+          },
         });
       }
     }

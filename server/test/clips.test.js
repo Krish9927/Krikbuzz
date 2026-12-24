@@ -4,6 +4,7 @@ import { startDb, stopDb } from './helpers/db.js';
 import {
   CLIP_GAP_MS,
   CLIP_MS,
+  TOSS_CLIP_MS,
   RAIN_MS,
   deliveryClip,
   pickDismissal,
@@ -11,15 +12,15 @@ import {
   rainOver,
   scenesFor,
 } from '../src/lib/clips.js';
-import { ensureMatch } from '../src/lib/matches.js';
+import { ensureMatch, KITS } from '../src/lib/matches.js';
 import { rollConditions } from '../src/sim/conditions.js';
 import { nextStats } from '../src/sim/model.js';
 import { createSimulator, disposeAllSimulators } from '../src/sim/simulator.js';
 import { Ball } from '../src/models/Ball.js';
 
 /** Length of an mp4 in ms, from its mvhd box. */
-function videoMs(type) {
-  const b = readFileSync(new URL(`../../client/public/clips/${type}.mp4`, import.meta.url));
+function videoMs(name) {
+  const b = readFileSync(new URL(`../../client/public/clips/${name}.mp4`, import.meta.url));
   const at = b.indexOf('mvhd') + 4;
   const v1 = b[at] === 1;
   const scale = b.readUInt32BE(at + (v1 ? 20 : 12));
@@ -43,6 +44,7 @@ const ball = (extra = {}) => ({
 const match = {
   _id: 'm',
   cycle: 1,
+  teams: ['A', 'B'],
   maxOvers: 20,
   status: 'live',
   conditions: { weather: 'sunny' },
@@ -52,7 +54,21 @@ const types = (b, state = {}, m = {}) =>
 
 describe('clips', () => {
   it.each(Object.keys(CLIP_MS))('%s: the length matches the video file', (type) => {
-    expect(Math.abs(videoMs(type) - CLIP_MS[type])).toBeLessThan(2);
+    for (const kit of KITS) {
+      expect(Math.abs(videoMs(`${kit}/${type}`) - CLIP_MS[type])).toBeLessThan(2);
+    }
+  });
+
+  it.each(KITS)('toss-%s: the length matches the video file', (kit) => {
+    expect(Math.abs(videoMs(`toss-${kit}`) - TOSS_CLIP_MS)).toBeLessThan(2);
+  });
+
+  it('shows the shirts of the side that bats', () => {
+    const kits = { A: 'yellow', B: 'red' };
+    const kitIn = (innings) =>
+      scenesFor({ ball: ball({ innings }), state: {}, match: { ...match, kits } })[0].kit;
+    expect(kitIn(1)).toBe('yellow');
+    expect(kitIn(2)).toBe('red');
   });
 
   it('picks the clip of the event that happened', () => {
@@ -92,7 +108,7 @@ describe('clips', () => {
         match,
         overBreakMs: 5000,
       });
-    expect(at(0)[1]).toEqual({ type: 'overbreak', ms: 5000 });
+    expect(at(0)[1]).toEqual({ type: 'overbreak', ms: 5000, kit: 'red' });
     expect(at(5)[1].type).toBe('drinks'); // one break, not two
     expect(at(0, { ballInOver: 3 })).toHaveLength(1);
   });
@@ -113,7 +129,7 @@ describe('clips', () => {
     expect(perMatch.map((r) => r.length)).toEqual(
       perMatch.map((_, i) => ((i + 1) % 4 === 0 ? 1 : 0)),
     );
-    expect(perMatch[3]).toEqual([{ type: 'rain', ms: RAIN_MS, loop: true }]);
+    expect(perMatch[3]).toEqual([{ type: 'rain', ms: RAIN_MS, loop: true, kit: 'red' }]);
     expect(RAIN_MS).toBe(10_000);
     expect(rainOver({ ...match, cycle: 3 })).toBeNull();
     expect(rollConditions('m', 4).weather).toBe('overcast');

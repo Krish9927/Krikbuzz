@@ -22,6 +22,7 @@ import { listSummaries } from '../lib/summaries.js';
 import { listArchives } from '../lib/archive.js';
 import { getSquadView } from '../lib/squad.js';
 import { MARKETS } from '../lib/markets.js';
+import { pickToss } from '../lib/toss.js';
 import { latestAwards } from '../lib/awards.js';
 
 const simulateSchema = z.discriminatedUnion('action', [
@@ -148,6 +149,23 @@ matchesRouter.post('/:id/predictions', requireAuth, async (req, res) => {
   try {
     const prediction = await createPrediction({ match, userId: req.userId, ...parsed.data });
     res.status(201).json({ prediction: predictionJson(prediction) });
+  } catch (err) {
+    if (err instanceof PredictionError) return sendError(res, err.status, err.code, err.message);
+    throw err;
+  }
+});
+
+/** Calls the toss, or switches the call, while its predictions are open. */
+matchesRouter.post('/:id/toss', requireAuth, async (req, res) => {
+  const parsed = z.object({ team: z.string().min(1).max(100) }).safeParse(req.body ?? {});
+  if (!parsed.success) {
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Pick one of the two teams');
+  }
+  const match = await Match.findById(req.params.id).lean();
+  if (!match) return sendError(res, 404, 'NOT_FOUND', 'Match not found');
+  try {
+    const pick = await pickToss({ match, userId: req.userId, team: parsed.data.team });
+    res.json({ prediction: predictionJson(pick) });
   } catch (err) {
     if (err instanceof PredictionError) return sendError(res, err.status, err.code, err.message);
     throw err;

@@ -15,11 +15,12 @@ const predictionSchema = new mongoose.Schema(
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     matchId: { type: String, required: true },
     cycle: { type: Number, required: true }, // the demo match loops, so overs repeat per cycle
-    innings: { type: Number, required: true }, // 1 or 2
+    innings: { type: Number, required: true }, // 1 or 2; 0 is the toss
     over: { type: Number, required: true }, // 0-based, same as ball.over
     // The runs range. Optional since fans can also (or only) pick the other markets.
     bucket: { type: String, enum: BUCKETS, default: null },
     picks: { type: picksSchema, default: () => ({}) },
+    toss: { type: String, default: null }, // the team picked to win the toss (innings 0 only)
     // Filled in once the over is complete:
     overRuns: { type: Number, default: null },
     actualBucket: { type: String, default: null },

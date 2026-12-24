@@ -71,6 +71,27 @@ describe('playback', () => {
     expect(got().at(-1)).toBe('cycle');
   });
 
+  it('plays the toss after the new match opens, and keeps its result and points secret', () => {
+    p.receive(ball(1, 'six', 'batwin'));
+    p.receive({ type: 'cycle', match: { cycle: 2 } });
+    p.receive({
+      type: 'toss',
+      match: { cycle: 2, won: true },
+      scenes: [{ type: 'toss', kit: 'red', ms: 5000 }],
+    });
+    p.receive({ type: 'board' });
+    p.ended('1:0');
+    expect(got()).toEqual([1]);
+    p.ended('1:1');
+    expect(got()).toEqual([1, 'cycle']);
+    expect(view.scene).toMatchObject({ key: 'toss2:0', type: 'toss', kit: 'red' });
+    expect(presentFeed({ match: { won: true }, balls: [] }, view).match).toEqual({ cycle: 2 });
+    p.receive(ball(2, 'dot')); // early: waits for the coin
+    p.ended('toss2:0');
+    expect(got()).toEqual([1, 'cycle', 'toss', 'board']);
+    expect(playing()).toBe('dot');
+  });
+
   it('moves on when a clip stalls, and by the clock when there is no video', () => {
     p.receive(ball(1, 'dot'));
     vi.advanceTimersByTime(5000 + CLIP_GRACE_MS - 1);
