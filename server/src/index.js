@@ -16,6 +16,8 @@ import { createRedisLeaderboard } from './redis/leaderboard.js';
 import { setLeaderboardStore } from './lib/predictions.js';
 import { chatLimiter } from './lib/chat.js';
 import { askLimiter } from './routes/matches.js';
+import { forgotLimiter } from './routes/auth.js';
+import { createMailer, setMailer } from './lib/mailer.js';
 import { setSummaryTimeout } from './lib/summaries.js';
 import { createCommentaryQueue, setCommentaryQueue } from './ai/commentary.js';
 import { LOCK_NAME, LOCK_TTL_MS, setCleanupLockFactory } from './jobs/cleanup.js';
@@ -52,6 +54,16 @@ console.log(
 );
 setCommentaryQueue(createCommentaryQueue());
 setSummaryTimeout(config.summaryTimeoutMs);
+setMailer(createMailer(config.smtp));
+if (!config.smtp.host) {
+  console.log(
+    config.development
+      ? 'Email: SMTP_HOST not set, password reset links are printed here'
+      : 'Email: SMTP_HOST not set, password reset is off',
+  );
+} else if (!config.clientUrl) {
+  console.warn('Email: CLIENT_URL not set, password reset is off');
+}
 
 let redis = null;
 if (config.redisUrl) {
@@ -64,6 +76,7 @@ if (redis) {
   setHub(createRedisHub(redis));
   chatLimiter.useRedis(redis);
   askLimiter.useRedis(redis);
+  forgotLimiter.useRedis(redis);
   setLeaderboardStore(createRedisLeaderboard(redis));
   setCleanupLockFactory((owner) =>
     createRedisLock({ ...redis, name: LOCK_NAME, owner, ttlMs: LOCK_TTL_MS }),

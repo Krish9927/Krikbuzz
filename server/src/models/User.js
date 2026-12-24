@@ -9,6 +9,9 @@ const userSchema = new mongoose.Schema(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     passwordHash: { type: String, required: true },
     role: { type: String, enum: ROLES, default: 'fan' },
+    // Forgotten password: hash of the emailed token (lib/passwordReset.js), unset once used.
+    resetTokenHash: { type: String, index: { sparse: true } },
+    resetExpiresAt: Date,
     // Prediction badges won (top 3 of a finished match): how many of each.
     badges: {
       master: { type: Number, default: 0 },

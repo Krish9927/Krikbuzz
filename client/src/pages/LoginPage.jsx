@@ -43,6 +43,11 @@ export function LoginPage() {
         noValidate
         aria-describedby={form.formError ? 'form-error' : undefined}
       >
+        {location.state?.notice && !form.formError && (
+          <p className="form-notice" role="status">
+            {location.state.notice}
+          </p>
+        )}
         {form.formError && (
           <p id="form-error" className="form-error" role="alert">
             {form.formError}
@@ -59,6 +64,9 @@ export function LoginPage() {
           {form.submitting ? 'Logging in…' : 'Log in'}
         </button>
       </form>
+      <p className="form-footer">
+        <Link to="/forgot-password">Forgot password?</Link>
+      </p>
       <p className="form-footer">
         New here? <Link to="/signup">Create an account</Link>
       </p>

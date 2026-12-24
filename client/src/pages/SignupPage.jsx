@@ -49,7 +49,7 @@ export function SignupPage() {
           </p>
         )}
         <FormField
-          label="Name (optional)"
+          label="Name"
           type="text"
           autoComplete="nickname"
           hint="Shown to other fans in chat and on the leaderboard."

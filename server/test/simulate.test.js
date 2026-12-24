@@ -26,7 +26,7 @@ beforeEach(async () => {
   adminToken = admin.body.token;
   const fan = await request(app)
     .post('/api/auth/signup')
-    .send({ email: 'fan@example.com', password: 'password123' });
+    .send({ name: 'Fan', email: 'fan@example.com', password: 'password123' });
   fanToken = fan.body.token;
 });
 afterEach(disposeAllSimulators);
