@@ -23,6 +23,8 @@ describe('GET /api/matches', () => {
       id: 'demo',
       title: DEMO_MATCH.title,
       teams: DEMO_MATCH.teams,
+      kits: expect.any(Object),
+      tossOpen: false,
       status: 'live',
       cycle: 1,
       result: null,
@@ -35,6 +37,7 @@ describe('GET /api/matches', () => {
         overs: '0.0',
         target: null,
       },
+      innings: [{ battingTeam: DEMO_MATCH.teams[0], runs: 0, wickets: 0, overs: '0.0' }],
     });
   });
 
