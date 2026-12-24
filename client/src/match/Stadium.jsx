@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
 import { useCrowd } from '../audio/useCrowd.js';
 import { ballChip, latestBallOfInnings, thisOver } from './score.js';
-import { BREAK_LABELS, clipSrc, hasVideo, preloadClips } from './clips.js';
-
-const TICK_MS = 250;
+import { BREAK_LABELS, clipSrc, hasVideo, preloadClips, preloadToss } from './clips.js';
+import { useSecondsLeft } from '../hooks/useSecondsLeft.js';
+import { battingKit, tossOpen } from './toss.js';
+import { Shirt, TossBoard } from './TossBoard.jsx';
 
 const reducedMotion = () =>
   Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
 
 /** One clip, once. Its last frame stays until the next clip replaces it. */
 function Clip({ scene, onEnded, onNoVideo }) {
-  const [src] = useState(() => clipSrc(scene.type)); // must not change while it plays
+  const [src] = useState(() => clipSrc(scene.type, scene.kit)); // must not change while it plays
   return (
     <video
       className="stadium-video"
@@ -22,20 +23,11 @@ function Clip({ scene, onEnded, onNoVideo }) {
       aria-hidden="true"
       data-testid="clip"
       data-clip={scene.type}
+      data-kit={scene.kit}
       onEnded={() => onEnded(scene.key)}
       onError={() => onNoVideo(scene.key)}
     />
   );
-}
-
-/** Whole seconds from `from` (or now, if later) until `at`, ticking. */
-function useSecondsLeft(from, at) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), TICK_MS);
-    return () => clearInterval(timer);
-  }, []);
-  return Math.max(0, Math.ceil((at - Math.max(now, from)) / 1000));
 }
 
 function Countdown({ scene, finished }) {
@@ -71,7 +63,8 @@ export function Scoreboard({ score, match, balls, scene, live }) {
   return (
     <section className="stadium-board" aria-labelledby="scoreboard-title">
       <h2 id="scoreboard-title" className="board-head">
-        {match.result ?? score.battingTeam} <span>Innings {score.innings}</span>
+        <Shirt kit={battingKit(match)} />
+        <b>{match.result ?? score.battingTeam}</b> <span>Innings {score.innings}</span>
       </h2>
       <p className="board-score" data-testid="score">
         {/* A new key replays the pop each time the score changes. */}
@@ -153,17 +146,27 @@ function Flash({ ball }) {
   );
 }
 
-/** The current ball's video with the scoreboard on the stadium screen, and the disclaimer. */
-export function Stadium({ feed, score, playback }) {
+/**
+ * The current ball's video with the scoreboard on the stadium screen, and the disclaimer. Before
+ * the first ball: the toss, first the board to call it on, then its video.
+ */
+export function Stadium({ feed, score, playback, toss }) {
   const { scene, onEnded, onNoVideo } = playback;
   useCrowd(scene);
   const [still] = useState(reducedMotion);
-  const [last, setLast] = useState(scene && hasVideo(scene.type) ? scene : null);
-  if (scene && hasVideo(scene.type) && scene.key !== last?.key) setLast(scene); // its last frame stays between balls
+  const kit = battingKit(feed.match);
+  const tossing = tossOpen(feed.match);
+  // With no clip to show, the players wait on the field.
+  const idle = { key: `idle-${kit}`, type: 'idle', kit, loop: true };
+  const now = scene && (hasVideo(scene.type) ? scene : idle);
+  const [last, setLast] = useState(now);
+  if (now && now.key !== last?.key) setLast(now); // its last frame stays between balls
 
   useEffect(() => {
-    if (!still) preloadClips();
-  }, [still]);
+    if (still) return;
+    if (tossing) preloadToss();
+    else preloadClips(kit);
+  }, [still, tossing, kit]);
   // Nothing will report the end of a missing or repeating video: these scenes go by the clock.
   const key = scene?.key;
   const byClock = still || Boolean(scene && (scene.loop || !hasVideo(scene.type)));
@@ -171,12 +174,16 @@ export function Stadium({ feed, score, playback }) {
     if (byClock && key) onNoVideo(key);
   }, [byClock, key, onNoVideo]);
 
-  const clip = scene && hasVideo(scene.type) ? scene : last;
+  const flipping = scene?.type === 'toss';
+  const clip = tossing && !scene ? null : (now ?? last ?? idle);
+  const ground = tossing ? '/clips/toss.jpg' : `/clips/${kit}/idle.jpg`;
   const latest = feed.balls.at(-1);
   return (
-    <div className="stadium">
+    <div
+      className={`stadium${tossing ? ' stadium-toss' : ''}${flipping && !still ? ' stadium-flip' : ''}`}
+    >
       <div className="stadium-field">
-        <div className="stadium-screen" style={{ backgroundImage: 'url(/clips/stadium.jpg)' }}>
+        <div className="stadium-screen" style={{ backgroundImage: `url(${ground})` }}>
           {clip && !still && (
             <Clip key={clip.key} scene={clip} onEnded={onEnded} onNoVideo={onNoVideo} />
           )}
@@ -185,15 +192,25 @@ export function Stadium({ feed, score, playback }) {
             <small>{`${score.overs} ov`}</small>
           </p>
         </div>
-        <Scoreboard
-          score={score}
-          match={feed.match}
-          balls={feed.balls}
-          scene={scene}
-          live={feed.status === 'live'}
-        />
+        {tossing ? (
+          <TossBoard
+            key={feed.match.cycle}
+            match={feed.match}
+            toss={toss}
+            live={feed.status === 'live'}
+            flipping={flipping}
+          />
+        ) : (
+          <Scoreboard
+            score={score}
+            match={feed.match}
+            balls={feed.balls}
+            scene={scene}
+            live={feed.status === 'live'}
+          />
+        )}
       </div>
-      <Flash key={latest?.seq} ball={latest} />
+      <Flash key={latest?.seq} ball={tossing ? null : latest} />
       <Disclaimer />
     </div>
   );

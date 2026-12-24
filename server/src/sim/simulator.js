@@ -1,6 +1,7 @@
 import { Match } from '../models/Match.js';
 import { ingestBall } from '../lib/ingest.js';
 import { startNewCycle } from '../lib/matches.js';
+import { flipToss, needsToss, startToss, tossOpen, TOSS_GRACE_MS } from '../lib/toss.js';
 import { createRng, seedFrom } from './rng.js';
 import { pickOutcome } from './outcomes.js';
 import { ballContext, pickContextOutcome } from './model.js';
@@ -29,6 +30,8 @@ export function createSimulator({
   intervalMs = 2000,
   seed = matchId,
   pauseMs = 10_000,
+  draw = null, // draw(previousTeams) gives the sides of the next match; null = the same again
+  tossMs = 0, // how long toss predictions stay open (TOSS_MS); 0 = no toss
   overBreakMs = 0, // the app passes OVER_BREAK_MS (default 5000); tests run without breaks
   paceByClips = false, // the app turns it on (PACE_BY_CLIPS)
 }) {
@@ -53,15 +56,26 @@ export function createSimulator({
     await Match.updateOne({ _id: matchId }, { $set: set });
   }
 
-  /** One tick: a ball if live; a new cycle once the post-match pause is over. */
+  /** One tick: a ball if live; the toss first; a new cycle once the post-match pause is over. */
   async function step() {
     if (!rng) await load();
     const match = await Match.findById(matchId).lean();
     if (match.status === 'completed') {
       const waited = Date.now() - new Date(match.completedAt).getTime();
       if (waited < pauseMs) return { type: 'paused', remainingMs: pauseMs - waited };
-      await startNewCycle(matchId);
+      await startNewCycle(matchId, { tossMs, fixture: draw?.(match.teams) });
       return { type: 'cycle' };
+    }
+    if (tossMs > 0 && needsToss(match)) {
+      await startToss(match, tossMs, draw?.(match.teams));
+      return { type: 'cycle' };
+    }
+    if (tossOpen(match)) {
+      const left = new Date(match.toss.closesAt).getTime() + TOSS_GRACE_MS - Date.now();
+      if (left > 0) return { type: 'toss-open', remainingMs: left };
+      const flipped = await flipToss(match);
+      if (flipped && paceByClips) clipsUntil = Date.now() + playTime(flipped.scenes);
+      return { type: 'toss' };
     }
     // With player skills the odds follow the match situation; without, the fixed T20 odds.
     const outcome = hasProfiles(match)
@@ -89,7 +103,7 @@ export function createSimulator({
   function tick() {
     busy = step()
       .then((r) => {
-        if (r.type === 'paused') return r.remainingMs;
+        if (r.type === 'paused' || r.type === 'toss-open') return r.remainingMs;
         // The result stays up for the whole pause, counted from the end of the winning clip.
         if (r.type === 'ball' && r.status === 'completed' && paceByClips) {
           return Math.max(0, clipsUntil - Date.now()) + pauseMs;
@@ -135,7 +149,8 @@ export function createSimulator({
     async reset() {
       clearTimeout(timer);
       await busy;
-      await startNewCycle(matchId);
+      const { teams } = await Match.findById(matchId).select('teams').lean();
+      await startNewCycle(matchId, { tossMs, fixture: draw?.(teams) });
       if (running) schedule(interval);
       return sim.status();
     },

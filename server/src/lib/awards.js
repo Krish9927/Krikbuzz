@@ -9,6 +9,7 @@ import { MARKETS } from './markets.js';
 
 const SPECIALTY = {
   runs: 'runs',
+  toss: 'the toss',
   ...Object.fromEntries(Object.entries(MARKETS).map(([k, m]) => [k, m.label.toLowerCase()])),
 };
 

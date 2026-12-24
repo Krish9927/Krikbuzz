@@ -77,8 +77,9 @@ export function MatchPage() {
     onMessage: playback.onMessage,
   });
 
+  const squadVersion = feed.match ? `${feed.match.cycle}:${feed.match.lastSeq}` : null;
   // Squads and conditions load only while one of their tabs is open.
-  const squad = useSquad(id, feed.match?.lastSeq ?? null, tab === 'squad' || tab === 'conditions');
+  const squad = useSquad(id, squadVersion, tab === 'squad' || tab === 'conditions');
 
   // Keep the latest scorecard on this device, so the page can open without a network.
   useEffect(() => {
@@ -163,6 +164,12 @@ export function MatchPage() {
         <MatchCentre
           feed={shown}
           playback={playback}
+          toss={{
+            // A pick belongs to one match: the next toss starts without one.
+            pick: activity.tossPick?.cycle === shown.match.cycle ? activity.tossPick.team : null,
+            onPick: activity.pickToss,
+            user,
+          }}
           notices={
             <>
               {(showSaved || !online) && <OfflineBanner savedAt={saved?.savedAt} />}

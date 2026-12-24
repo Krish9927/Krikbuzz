@@ -51,6 +51,10 @@ export function getConfig() {
     ballIntervalMs: Number(process.env.BALL_INTERVAL_MS) || 2000,
     // Pause after the last ball of each over; 0 turns it off.
     overBreakMs: wholeNumber(process.env.OVER_BREAK_MS, 5000),
+    // Predictions for the toss stay open this long; 0 plays without a toss.
+    tossMs: wholeNumber(process.env.TOSS_MS, 15_000),
+    // From the end of a match to the next one.
+    matchBreakMs: wholeNumber(process.env.MATCH_BREAK_MS, 5000),
     // Wait for each ball's animations before the next ball. Off: balls come at BALL_INTERVAL_MS.
     paceByClips: process.env.PACE_BY_CLIPS !== 'false',
     simSeed: process.env.SIM_SEED || 'demo',

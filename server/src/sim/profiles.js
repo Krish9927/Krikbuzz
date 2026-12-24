@@ -1,4 +1,5 @@
-// Player skills for the demo match: invented players, invented ratings. Stars are fixed; form
+// Player skills, and the invented sides a match starts with before the first draw (the sides the app
+// draws are in franchises.js). Stars are fixed; form
 // (lib/form.js) moves with the match. A match without profiles plays with neutral odds.
 //
 // bat, bowl, intent: 1-5 stars (bowl 0 = does not bowl). intent is how hard the batter looks to
@@ -8,14 +9,17 @@
 export const ROLES = ['Batter', 'Wicketkeeper', 'All-rounder', 'Bowler'];
 export const BOWL_TYPES = ['fast', 'medium', 'spin'];
 
-const p = (role, bat, bowl, intent, bowlType = null, death = false) => ({
+/** One player's skills, plus career figures when known. */
+export const player = (role, bat, bowl, intent, bowlType = null, death = false, career = null) => ({
   role,
   bat,
   bowl,
   intent,
   bowlType,
   death,
+  ...(career && { career }),
 });
+const p = player;
 
 export const DEMO_PROFILES = {
   'Harbour Hawks': {

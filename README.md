@@ -36,6 +36,7 @@ Errors always look like `{ "error": { "code": "...", "message": "...", "details"
 | GET    | `/api/matches`                   | -              | `200 { matches }`         |                         |
 | GET    | `/api/matches/:id/balls?since=N` | -              | `200 { balls }`           | 404                     |
 | POST   | `/api/matches/:id/predictions`   | Bearer         | `201 { prediction }`      | 400, 401, 404, 409      |
+| POST   | `/api/matches/:id/toss`          | Bearer         | `200 { prediction }`      | 400, 401, 404, 409      |
 | GET    | `/api/matches/:id/leaderboard`   | -              | `200 { leaderboard }`     | 404                     |
 | POST   | `/api/matches/:id/chat`          | Bearer         | `201 { message }`         | 400, 401, 404, 422, 429 |
 | GET    | `/api/matches/:id/chat?limit=N`  | -              | `200 { messages }`        | 404                     |
@@ -73,6 +74,10 @@ It applies to the match's current `cycle`. Errors:
 - `400 NO_SUCH_OVER`: the over is past `maxOvers`, or its innings already ended.
 - `409 LOCKED`: a ball of that over exists, even a wide.
 - `409 DUPLICATE`: you already predicted that over.
+
+Toss body: `{ team }`, one of the match's two teams. It can be sent again to switch the call until
+the toss closes (`409 LOCKED`). A right call is worth 5 points. It is stored as the prediction of
+innings 0, over 0.
 
 When an over completes (6th legal ball, or the innings ends mid-over) its predictions are scored:
 10 points for the exact bucket, 3 for an adjacent one, 0 otherwise. The over's runs include extras.
@@ -166,8 +171,8 @@ login required, 10 questions per minute per user):
    target, wickets, overs, boundaries, last over, innings totals and result. Anything else is
    refused.
 
-**Players:** a match can have `squads` (11 names per team, in batting order); the demo uses
-invented names. `ingestBall` stamps each ball with `batter` (on strike) and `bowler`:
+**Players:** a match can have `squads` (11 names per team, in batting order); the demo
+draws them (see [Sides](#sides)). `ingestBall` stamps each ball with `batter` (on strike) and `bowler`:
 
 - Batters change ends on an odd number of runs actually run, and at the end of each over.
 - A dismissed batter is replaced by the next in the order.
@@ -279,17 +284,39 @@ small archive document, and its bulky rows are then deleted.
 - **Simulator:** the server starts the `demo` match on boot and bowls a weighted random ball every
   `BALL_INTERVAL_MS` (default 2000), but never before the previous ball's videos have played (see
   "Ball videos"; `PACE_BY_CLIPS=false` turns that off). The RNG (mulberry32) is seeded from `SIM_SEED` and its state is
-  saved after every ball, so a restart continues the same sequence. Ten seconds after the match ends,
-  a new cycle starts.
+  saved after every ball, so a restart continues the same sequence. `MATCH_BREAK_MS` (5 s) after the
+  match ends, a new cycle starts with its toss.
+
+### Sides
+
+Every match draws one yellow side against one red side at random (`server/src/sim/franchises.js`),
+never the same two twice in a row. They are nine parody franchises with nicknames for players: no
+real names, logos or crests.
+
+- Each side always wears the kit closest to the real team's colour. Yellow: Cheetas, Jaguar and
+  Tusker Super Kings. Red: Royal Chargers Bisons, Panther Kings, Whale Fire, Mancheetah Originals,
+  Sunhawks Eastern Cove and Sunhawks Leopards.
+- `career` figures were looked up on Wikipedia in December 2026: all T20s where listed, else the
+  nearest format, which the Squad tab names. They do not update by themselves.
+- The 1-5 star ratings, which drive the odds, are our own reading of those figures and the roles.
+
+### Toss and shirts
+
+- Every match starts with a toss (`server/src/lib/toss.js`). Fans have `TOSS_MS` (15 s; 0 = no
+  toss) to call it. Then the server draws the winner and whether they bat or field, puts the side
+  batting first at `teams[0]` and sends `{ type: "toss", match, scenes }`. The result does not exist
+  before that moment, so nothing can leak it.
+- `match.kits` says who wears red and who yellow.
 
 ### Ball videos
 
-Every live ball carries `scenes: [{ type, ms }]`: the video of the delivery, then a break if one
-follows. The files are `client/public/clips/<type>.mp4`; lengths and rules are in
+Every live ball carries `scenes: [{ type, ms, kit }]`: the video of the delivery, then a break if one
+follows. The files are `client/public/clips/<kit>/<type>.mp4`, where the kit (`red` or `yellow`) is
+the batting side's, and `toss-<kit>.mp4` for the side that wins the toss. Lengths and rules are in
 `server/src/lib/clips.js`.
 
 - **Server:** the simulator waits for all of a ball's scenes plus 0.6 s before the next ball, so a
-  20-over match takes about 25 minutes. A finished match shows its result for 10 s more.
+  20-over match takes about 25 minutes. A finished match shows its result for 5 s more.
 - **Breaks:** `OVER_BREAK_MS` (5 s, no video) after every over; drinks after overs 6 and 16;
   innings break; and the winners (batting side for a successful chase, else bowling side). Every
   fourth match (cycle 4, 8, 12...) is overcast and stops once for 10 s of rain.
@@ -300,9 +327,9 @@ follows. The files are `client/public/clips/<type>.mp4`; lengths and rules are i
   hidden tab, or falling two balls behind skips straight to the latest score.
 - **Sound:** the header's sound button turns it on or mutes it (off at first, remembered per
   browser). The helicopter plays on the home page; the crowd cheers only fours, fives, sixes,
-  no-balls, wickets and wins. Files are in `client/public/audio/`, cheer times in
+  no-balls, wickets, wins and the toss. Files are in `client/public/audio/`, cheer times in
   `client/src/audio/useCrowd.js`.
-- **Changing a video:** replace the file and update `CLIP_MS`; `server/test/clips.test.js` fails if
+- **Changing a video:** replace the file in both kits and update `CLIP_MS`; `server/test/clips.test.js` fails if
   they differ.
 
 ## Client

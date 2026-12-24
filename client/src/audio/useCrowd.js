@@ -6,6 +6,7 @@ import { playSound, preloadSound, useSoundOn } from './sound.js';
  * before, so the sound gives nothing away.
  */
 export const CHEER_AT_MS = {
+  toss: 3300,
   four: 2500,
   five: 3200,
   six: 2500,
@@ -23,7 +24,7 @@ const VOLUME = 0.8;
 /** The next ball quietens the crowd over this long. */
 const NEXT_BALL_FADE_MS = 2000;
 
-/** Crowd noise for fours, fives, sixes, no-balls, wickets and wins, while sound is on. */
+/** Crowd noise for fours, fives, sixes, no-balls, wickets, wins and the toss, while sound is on. */
 export function useCrowd(scene) {
   const on = useSoundOn();
   const stop = useRef(null);

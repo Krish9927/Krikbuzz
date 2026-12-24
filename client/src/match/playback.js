@@ -6,13 +6,21 @@
 export const CLIP_GRACE_MS = 1200;
 
 /** Messages that give away a result: they wait for the ball they belong to. */
-const SPOILERS = new Set(['cycle', 'leaderboard', 'awards', 'innings_summary', 'archive']);
+const SPOILERS = new Set([
+  'cycle',
+  'toss',
+  'board',
+  'leaderboard',
+  'awards',
+  'innings_summary',
+  'archive',
+]);
 
 export const IDLE = { scene: null, holdFrom: null, match: null };
 
 /**
  * deliver(msg): a message whose time has come. onChange(view): what to show now:
- *   scene: { key, type, ms, loop, isBreak, startedAt, playEndsAt } or null between balls;
+ *   scene: { key, type, kit, ms, loop, isBreak, startedAt, playEndsAt } or null between balls;
  *   holdFrom: balls with this seq or later are still secret (null = none);
  *   match: the match as it was before them.
  */
@@ -22,18 +30,22 @@ export function createPlayback({ deliver, onChange, isHidden = () => false }) {
   let match = null; // as of the last delivered message
   let timer = null;
 
-  const scenesOf = (msg) => (msg.type === 'ball' && !msg.replay && msg.scenes) || [];
+  /** The clips of a ball or of the toss. */
+  const scenesOf = (msg) =>
+    (((msg.type === 'ball' && !msg.replay) || msg.type === 'toss') && msg.scenes) || [];
+  const keyOf = ({ msg, index }) => `${msg.ball?.seq ?? `toss${msg.match.cycle}`}:${index}`;
 
   function emit() {
     const secret = [...(job && !job.revealed ? [job.msg] : []), ...queue];
     const firstBall = secret.find((m) => m.type === 'ball');
     let scene = null;
     if (job) {
-      const { type, ms, loop = false } = job.msg.scenes[job.index];
+      const { type, kit, ms, loop = false } = job.msg.scenes[job.index];
       const left = job.msg.scenes.slice(job.index).reduce((sum, s) => sum + s.ms, 0);
       scene = {
-        key: `${job.msg.ball.seq}:${job.index}`,
+        key: keyOf(job),
         type,
+        kit,
         ms,
         loop,
         isBreak: job.index > 0,
@@ -58,7 +70,7 @@ export function createPlayback({ deliver, onChange, isHidden = () => false }) {
     job.revealed = true;
     apply(job.msg);
     // Points, awards and summaries of this ball come with it; a new match waits for the clips.
-    while (queue.length && queue[0].type !== 'ball' && queue[0].type !== 'cycle') {
+    while (queue.length && !['ball', 'cycle', 'toss'].includes(queue[0].type)) {
       apply(queue.shift());
     }
   }
@@ -100,13 +112,14 @@ export function createPlayback({ deliver, onChange, isHidden = () => false }) {
       if (msg.type === 'hello') flush(); // (re)connected: start from what the server says
       const busy = job !== null;
       const isBall = msg.type === 'ball';
+      const plays = isBall || msg.type === 'toss';
       const canWait = isBall || SPOILERS.has(msg.type);
       const resultOut = busy && job.revealed && queue.length === 0 && msg.type !== 'cycle';
 
-      if (isBall && isHidden()) {
+      if (plays && isHidden()) {
         flush(); // nobody is watching: browsers stop videos and slow timers in hidden tabs
         apply(msg);
-      } else if (!canWait || (busy && !isBall && resultOut)) {
+      } else if (!canWait || (busy && !plays && resultOut)) {
         apply(msg);
       } else if (!busy && !scenesOf(msg).length) {
         apply(msg);
@@ -125,11 +138,11 @@ export function createPlayback({ deliver, onChange, isHidden = () => false }) {
     },
     /** The clip `key` reached its last frame. */
     ended(key) {
-      if (job && key === `${job.msg.ball.seq}:${job.index}`) advance();
+      if (job && key === keyOf(job)) advance();
     },
     /** The clip `key` cannot be shown as video: go by the clock, without the grace time. */
     useClock(key) {
-      if (!job || key !== `${job.msg.ball.seq}:${job.index}`) return;
+      if (!job || key !== keyOf(job)) return;
       clearTimeout(timer);
       const left = job.startedAt + job.msg.scenes[job.index].ms - Date.now();
       timer = setTimeout(advance, Math.max(0, left));

@@ -43,7 +43,36 @@ export const DEMO_MATCH = {
   profiles: DEMO_PROFILES,
 };
 
-function freshInnings(teams, maxOvers) {
+export const KITS = ['red', 'yellow'];
+
+/** Gives one side the red shirts and the other the yellow ones, at random. */
+export function pickKits(teams, random = Math.random) {
+  const [a, b] = random() < 0.5 ? KITS : [...KITS].reverse();
+  return { [teams[0]]: a, [teams[1]]: b };
+}
+
+/** A team's shirt colour (matches stored before there were colours: first side red). */
+export const kitOf = (match, team) =>
+  match.kits?.[team] ?? KITS[match.teams.indexOf(team) === 1 ? 1 : 0];
+
+/** A toss whose predictions close in `ms`. */
+export const openToss = (ms) => ({
+  status: 'open',
+  closesAt: new Date(Date.now() + ms),
+  winner: null,
+  decision: null,
+});
+
+/** The toss for clients. The time left travels as a duration, so their clocks don't matter. */
+function tossJson(toss) {
+  if (!toss) return null;
+  if (toss.status === 'done') {
+    return { status: 'done', winner: toss.winner, decision: toss.decision };
+  }
+  return { status: 'open', remainingMs: Math.max(0, new Date(toss.closesAt) - Date.now()) };
+}
+
+export function freshInnings(teams, maxOvers) {
   return [{ battingTeam: teams[0], bowlingTeam: teams[1], state: createInnings({ maxOvers }) }];
 }
 
@@ -55,6 +84,7 @@ export async function ensureMatch({
   maxOvers = 20,
   squads = null,
   profiles = null,
+  kits = pickKits(teams),
 }) {
   const match = await Match.findOneAndUpdate(
     { _id: id },
@@ -66,6 +96,7 @@ export async function ensureMatch({
         squads,
         profiles,
         conditions: profiles ? rollConditions(id, 1) : null,
+        kits,
         innings: freshInnings(teams, maxOvers),
       },
     },
@@ -96,8 +127,12 @@ export async function ensureMatch({
   return match;
 }
 
-/** Starts the next cycle: fresh first innings, cycle + 1. lastSeq is kept. */
-export async function startNewCycle(matchId) {
+/**
+ * Starts the next cycle: fresh first innings, new shirt colours, cycle + 1. lastSeq is kept.
+ * With `tossMs` it begins with a toss, whose predictions stay open that long. With `fixture`
+ * (sim/franchises.js) other sides play: { title, teams, kits, squads, profiles }.
+ */
+export async function startNewCycle(matchId, { tossMs = 0, fixture = null } = {}) {
   const match = await Match.findById(matchId);
   if (!match) throw new Error(`Match ${matchId} not found`);
   const updated = await Match.findOneAndUpdate(
@@ -106,10 +141,13 @@ export async function startNewCycle(matchId) {
       $set: {
         status: 'live',
         currentInnings: 0,
-        innings: freshInnings(match.teams, match.maxOvers),
+        kits: pickKits(match.teams),
+        ...fixture,
+        innings: freshInnings(fixture?.teams ?? match.teams, match.maxOvers),
         result: null,
         completedAt: null,
-        conditions: match.profiles ? rollConditions(matchId, match.cycle + 1) : null,
+        toss: tossMs > 0 ? openToss(tossMs) : null,
+        conditions: (fixture ?? match).profiles ? rollConditions(matchId, match.cycle + 1) : null,
       },
       $inc: { cycle: 1 },
     },
@@ -129,6 +167,8 @@ export function matchSummary(match) {
     id: match._id,
     title: match.title,
     teams: match.teams,
+    kits: Object.fromEntries(match.teams.map((t) => [t, kitOf(match, t)])),
+    toss: tossJson(match.toss),
     maxOvers: match.maxOvers,
     status: match.status,
     cycle: match.cycle,

@@ -64,10 +64,17 @@ export function resultFromScores(teams, innings, maxOvers) {
   return `${teams[0]} won by ${margin} run${margin === 1 ? '' : 's'}`;
 }
 
+/**
+ * The sides of an older cycle in batting order, from its first ball: the match itself has other
+ * sides by now. Balls stored before they carried their sides fall back to the match's.
+ */
+const teamsOfCycle = (match, first) =>
+  first?.battingTeam ? [first.battingTeam, first.bowlingTeam] : match.teams;
+
 /** Final score of each innings, top scorer and top wicket-taker of one cycle, from its balls. */
 async function cycleStats(matchId, cycle) {
   const key = { matchId, cycle };
-  const [innings, batters, bowlers, last] = await Promise.all([
+  const [innings, batters, bowlers, last, first] = await Promise.all([
     Ball.aggregate([
       { $match: key },
       { $sort: { seq: 1 } },
@@ -104,6 +111,10 @@ async function cycleStats(matchId, cycle) {
       { $limit: 1 },
     ]),
     Ball.findOne(key).sort({ seq: -1 }).select('createdAt').lean(),
+    Ball.findOne({ ...key, innings: 1 })
+      .sort({ seq: 1 })
+      .select('battingTeam bowlingTeam')
+      .lean(),
   ]);
   const top = batters[0];
   const best = bowlers[0];
@@ -120,6 +131,7 @@ async function cycleStats(matchId, cycle) {
         ? { name: best._id, wickets: best.wickets, runsConceded: best.runsConceded }
         : null,
     lastBallAt: last?.createdAt ?? null,
+    firstBall: first,
   };
 }
 
@@ -137,7 +149,7 @@ export async function cycleCounts(matchId, cycle) {
 
 /**
  * Builds the archive document of one cycle without storing it. `hints` ({ status, result,
- * endedAt }) come from the moment the match ended, in case the match has moved on since.
+ * endedAt, teams }) come from the moment the match ended, in case the match has moved on since.
  * Throws ArchiveError for the live cycle: only finished cycles are archived.
  */
 export async function buildArchive(matchId, cycle, { hints = {}, now = new Date() } = {}) {
@@ -156,10 +168,10 @@ export async function buildArchive(matchId, cycle, { hints = {}, now = new Date(
     cycleCounts(matchId, cycle),
   ]);
 
-  const innings = stats.innings.map((i) => ({ ...i, battingTeam: match.teams[i.innings - 1] }));
+  const teams = hints.teams ?? (sameCycle ? match.teams : teamsOfCycle(match, stats.firstBall));
+  const innings = stats.innings.map((i) => ({ ...i, battingTeam: teams[i.innings - 1] }));
   const result =
-    hints.result ??
-    (sameCycle ? match.result : resultFromScores(match.teams, innings, match.maxOvers));
+    hints.result ?? (sameCycle ? match.result : resultFromScores(teams, innings, match.maxOvers));
   const status = hints.status ?? (sameCycle || result ? 'completed' : 'abandoned');
   const endedAt =
     hints.endedAt ?? (sameCycle ? match.completedAt : null) ?? stats.lastBallAt ?? now;
@@ -167,8 +179,8 @@ export async function buildArchive(matchId, cycle, { hints = {}, now = new Date(
   return {
     matchId,
     cycle,
-    title: match.title,
-    teams: match.teams,
+    title: teams.every((t) => match.teams.includes(t)) ? match.title : teams.join(' vs '),
+    teams,
     status,
     result: result ?? null,
     endedAt,

@@ -194,6 +194,7 @@ Free-plan limits: a cold start takes about 30–60 s, which layers 1–3 prevent
 | `PORT`                                                          | no       | `4000`              | Render sets it; don't add it yourself      |
 | `NODE_ENV`                                                      | no       | none                | `production`                               |
 | `BALL_INTERVAL_MS`                                              | no       | `2000`              | demo speed (the blueprint uses 2500)       |
+| `TOSS_MS`, `MATCH_BREAK_MS`                                     | no       | `15000` / `5000`    | time to call the toss; break after a match |
 | `SIM_SEED` / `SIM_AUTOSTART`                                    | no       | `demo` / `true`     | demo simulator                             |
 | `GROQ_API_KEY`, `GROQ_MODEL`                                    | no       | none                | LLM, first choice                          |
 | `GEMINI_API_KEY`, `GEMINI_MODEL`                                | no       | none                | LLM, fallback                              |

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client.js';
 import { overKey, pointsFor } from '../match/score.js';
 import { marketPoints } from '../match/markets.js';
+import { TOSS_POINTS } from '../match/toss.js';
 
 const CHAT_KEEP = 100;
 
@@ -24,7 +25,8 @@ const emptyActivity = (key) => ({
   // overKey -> { bucket, markets: { wicket: 'yes', ... }, status, duplicate }
   //   status: 'saved' | 'locked' | 'duplicate'; duplicate: the pick the server said was made
   picks: {},
-  toast: null, // result of a scored over I predicted
+  tossPick: null, // { cycle, team }: my call of the toss
+  toast: null, // result of a scored over I predicted, or of the toss
   summaries: [], // innings summaries of the current cycle, innings 1 first
   archives: [], // finished cycles ("previous matches"), newest first
   awards: null, // { cycle, awards: [top 3] } of the latest finished match, null until loaded
@@ -64,8 +66,11 @@ export function useMatchActivity(matchId, token) {
 
   // Read by onMessage (an event handler) to work out the result toast.
   const picksRef = useRef(current.picks);
+  const tossRef = useRef(current.tossPick);
+  const cycleRef = useRef(0); // the match being shown
   useEffect(() => {
     picksRef.current = current.picks;
+    tossRef.current = current.tossPick;
   });
   // Bumped by every leaderboard event, so an older fetch cannot overwrite a newer event.
   const boardVersion = useRef(0);
@@ -125,12 +130,15 @@ export function useMatchActivity(matchId, token) {
           update((s) => ({ ...s, awards: { cycle: msg.cycle, awards: msg.awards } }));
           break;
         case 'innings_summary':
+          // A slow summary of the last match must not land on the new one.
+          if (msg.summary.cycle < cycleRef.current) break;
           update((s) => ({ ...s, summaries: mergeSummaries(s.summaries, [msg.summary]) }));
           break;
         case 'cycle':
           // A new match: last cycle's cards go, and the board (per cycle) starts from zero. The
           // version bump stops an older board fetch from bringing the old totals back.
           boardVersion.current += 1;
+          cycleRef.current = msg.match?.cycle ?? 0;
           update((s) => ({ ...s, summaries: [], board: [], boardError: null }));
           break;
         case 'archive':
@@ -138,6 +146,21 @@ export function useMatchActivity(matchId, token) {
           break;
         case 'chat':
           update((s) => ({ ...s, chat: mergeChat(s.chat ?? [], [msg.message]) }));
+          break;
+        case 'toss': {
+          const { cycle, toss } = msg.match;
+          const pick = tossRef.current;
+          if (pick?.cycle !== cycle) break;
+          const points = pick.team === toss.winner ? TOSS_POINTS : 0;
+          update((s) => ({
+            ...s,
+            toast: { toss: true, winner: toss.winner, team: pick.team, points, at: Date.now() },
+          }));
+          break;
+        }
+        case 'board': // points for the toss
+          boardVersion.current += 1;
+          update((s) => ({ ...s, board: msg.leaderboard, boardError: null }));
           break;
         case 'leaderboard': {
           boardVersion.current += 1;
@@ -228,6 +251,15 @@ export function useMatchActivity(matchId, token) {
     [matchId, token, update],
   );
 
+  /** Calls the toss of match `cycle`, or switches the call. Throws ApiError. */
+  const pickToss = useCallback(
+    async (team, cycle) => {
+      await api(`/api/matches/${matchId}/toss`, { method: 'POST', body: { team }, token });
+      update((s) => ({ ...s, tossPick: { cycle, team } }));
+    },
+    [matchId, token, update],
+  );
+
   const dismissToast = useCallback(() => update((s) => ({ ...s, toast: null })), [update]);
 
   return {
@@ -240,6 +272,8 @@ export function useMatchActivity(matchId, token) {
     sendChat,
     picks: current.picks,
     predict,
+    tossPick: current.tossPick,
+    pickToss,
     toast: current.toast,
     summaries: current.summaries,
     archives: current.archives,
