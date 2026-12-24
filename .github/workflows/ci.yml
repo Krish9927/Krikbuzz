@@ -8,6 +8,18 @@ on:
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest
+    # Redis for the Redis and two-instance tests; REDIS_REQUIRED makes them fail, not skip,
+    # if it is missing.
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      TEST_REDIS_URL: redis://localhost:6379
+      REDIS_REQUIRED: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,5 +27,10 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      - name: Cache MongoDB binary for tests
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm run lint
       - run: npm test

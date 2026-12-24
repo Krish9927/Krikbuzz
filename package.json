@@ -11,9 +11,14 @@
   },
   "scripts": {
     "dev": "concurrently -n server,client -c blue,green \"npm:dev -w server\" \"npm:dev -w client\"",
+    "dev:redis": "npm run redis:up && npm run dev",
+    "redis:up": "docker compose up -d --wait redis",
+    "redis:down": "docker compose stop redis",
     "test": "npm test --workspaces --if-present",
     "lint": "eslint . && prettier --check .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "latency": "node scripts/ws-latency.js",
+    "loadtest": "node scripts/loadtest.js"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
