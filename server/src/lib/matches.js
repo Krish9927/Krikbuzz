@@ -199,6 +199,8 @@ export function matchListItem(match) {
     id: match._id,
     title: match.title,
     teams: match.teams,
+    kits: Object.fromEntries(match.teams.map((t) => [t, kitOf(match, t)])),
+    tossOpen: match.toss?.status === 'open',
     status: match.status,
     cycle: match.cycle,
     result: match.result,
@@ -211,5 +213,12 @@ export function matchListItem(match) {
       overs: oversString(state.legalBalls),
       target: state.target,
     },
+    // Every innings so far, in order.
+    innings: match.innings.map((i) => ({
+      battingTeam: i.battingTeam,
+      runs: i.state.runs,
+      wickets: i.state.wickets,
+      overs: oversString(i.state.legalBalls),
+    })),
   };
 }
