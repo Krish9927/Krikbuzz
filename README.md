@@ -61,7 +61,7 @@ Errors always look like `{ "error": { "code": "...", "message": "...", "details"
 - Logins on other devices stay valid until their token expires (`JWT_EXPIRES_IN`).
 
 `matches` always includes `demo` first. Each item is
-`{ id, title, teams, status, cycle, result, lastSeq, score: { innings, battingTeam, runs, wickets, overs, target } }`.
+`{ id, title, teams, kits, tossOpen, status, cycle, result, lastSeq, score: { innings, battingTeam, runs, wickets, overs, target }, innings: [{ battingTeam, runs, wickets, overs }] }`.
 
 `balls` holds the balls with `seq > since` in ascending order, at most 1000 per call. Page by
 calling again with `since` set to the last `seq` you got. A missing or invalid `since`

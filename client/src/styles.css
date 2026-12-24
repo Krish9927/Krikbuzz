@@ -381,12 +381,6 @@ h2 {
   display: grid;
   gap: 0.75rem;
 }
-.match-card-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 0.5rem;
-}
 .score {
   margin: 0.5rem 0 0;
   font-size: 1.1rem;
@@ -1789,6 +1783,12 @@ h2 {
   font-size: 1.55cqw;
   font-weight: 700;
 }
+/* A long team name takes two lines instead of being cut off. */
+.stadium-board .board-side dd {
+  white-space: normal;
+  font-size: 1.3cqw;
+  line-height: 1.05;
+}
 .stadium-board .board-over {
   grid-column: 1 / 3;
 }
@@ -2708,10 +2708,6 @@ h2 {
 .home-board .match-card p {
   margin: 0;
 }
-.home-board h2 {
-  font-size: 1.75cqw;
-  line-height: 1.2;
-}
 /* Level with the printed Krikbuzz Live name. */
 .home-board .match-card .badge {
   position: absolute;
@@ -2721,32 +2717,71 @@ h2 {
   font-size: 1.1cqw;
   line-height: 1.3;
 }
-.match-card-score {
-  display: flex;
-  align-items: baseline;
-  gap: 0.8cqw;
-  line-height: 1;
-  white-space: nowrap;
+/* One row per side: shirt, name, overs, score. The side batting now is lit up. */
+.match-teams {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1cqh;
 }
-.match-card-score strong {
-  font-size: 3.7cqw;
+.home-board .match-team {
+  display: flex;
+  align-items: center;
+  gap: 0.7cqw;
+  box-sizing: border-box;
+  padding: 0.7cqh 0.7cqw;
+  border-left: 0.3cqw solid transparent;
+  border-radius: 0.4cqw;
+  background: rgb(255 255 255 / 6%);
+  font-size: 1.16cqw;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: #cfe0d6;
+}
+.home-board .match-team-batting {
+  border-left-color: var(--gold);
+  background: rgb(255 209 102 / 14%);
+  color: #fff;
+}
+.match-team-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 700;
+}
+.match-team strong {
+  text-align: right;
+  font-size: 1.5em;
+  line-height: 1.2;
   font-weight: 900;
-  color: var(--gold);
   font-variant-numeric: tabular-nums;
 }
-.match-card-team,
-.match-card-overs {
-  font-size: 1.35cqw;
+.match-team-batting strong {
+  color: var(--gold);
 }
-.home-board .muted {
-  font-size: 1.4cqw;
+.match-team-overs,
+.match-team-wait {
+  font-size: 0.8em;
+  color: #a5bdb0;
+}
+.match-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1cqw;
+}
+.match-card-note {
+  min-width: 0;
+  font-size: 1.35cqw;
+  font-weight: 600;
   line-height: 1.2;
+  color: #cfe0d6;
 }
 /* The whole card is the link; this is its button. The ball rolls to the other end on hover. */
 .match-card-go {
   --ball-size: 1.35em;
   position: relative;
-  align-self: flex-start;
+  flex: none;
   overflow: hidden;
   padding: 0.42em 1.1em 0.42em 2.25em;
   border-radius: 0.5em;

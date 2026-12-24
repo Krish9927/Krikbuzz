@@ -8,6 +8,9 @@ import { mockFetch } from '../test/fetchMock.js';
 const live = {
   id: 'demo',
   title: 'Harbour Hawks vs Desert Falcons',
+  teams: ['Harbour Hawks', 'Desert Falcons'],
+  kits: { 'Harbour Hawks': 'red', 'Desert Falcons': 'yellow' },
+  tossOpen: false,
   status: 'live',
   result: null,
   lastSeq: 40,
@@ -19,10 +22,15 @@ const live = {
     overs: '5.4',
     target: 151,
   },
+  innings: [
+    { battingTeam: 'Harbour Hawks', runs: 150, wickets: 6, overs: '20.0' },
+    { battingTeam: 'Desert Falcons', runs: 50, wickets: 2, overs: '5.4' },
+  ],
 };
 const done = {
   id: 'old',
   title: 'Old Match',
+  teams: ['A', 'B'],
   status: 'completed',
   result: 'A won by 5 runs',
   lastSeq: 240,
@@ -40,12 +48,30 @@ describe('MatchListPage', () => {
     expect(link).toHaveAttribute('href', '/matches/demo');
     expect(within(link).getByText('LIVE')).toBeInTheDocument();
     expect(link).toHaveTextContent('50/2');
+    expect(link).toHaveTextContent('150/6'); // the first innings stays on the board
     expect(link).toHaveTextContent('(5.4 ov)');
     expect(link).toHaveTextContent('Target 151 · need 101');
 
     const old = screen.getByRole('link', { name: /Old Match/ });
     expect(within(old).queryByText('LIVE')).not.toBeInTheDocument();
     expect(old).toHaveTextContent('A won by 5 runs');
+  });
+
+  it('says who still has to bat, and when the toss is open', async () => {
+    const first = {
+      ...live,
+      innings: live.innings.slice(0, 1),
+      score: { ...live.innings[0], innings: 1, target: null },
+    };
+    const toss = { ...first, id: 'toss', title: 'Toss Match', tossOpen: true };
+    mockFetch({ 'GET /api/matches': () => [200, { matches: [first, toss] }] });
+    renderAt('/matches', <MatchListPage />);
+    const link = await screen.findByRole('link', { name: /Harbour Hawks vs Desert Falcons/ });
+    expect(link).toHaveTextContent('Yet to bat');
+    expect(link).toHaveTextContent('1st innings');
+    const open = screen.getByRole('link', { name: /Toss Match/ });
+    expect(open).toHaveTextContent('Toss time');
+    expect(open).not.toHaveTextContent('150/6');
   });
 
   it('shows an error with Retry, and Retry loads again', async () => {
