@@ -93,6 +93,7 @@ export function getConfig() {
       user: process.env.SMTP_USER || '',
       pass: process.env.SMTP_PASS || '',
       from: process.env.MAIL_FROM || '',
+      brevoApiKey: process.env.BREVO_API_KEY?.trim() || '',
     },
     keepAliveUrl: process.env.KEEPALIVE_URL || undefined,
     keepAliveIntervalMs: Number(process.env.KEEPALIVE_INTERVAL_MS) || 10 * 60_000,
