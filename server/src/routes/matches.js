@@ -17,6 +17,8 @@ import { postChat, chatHistory, parseLimit, ChatError, MAX_CHAT_CHARS } from '..
 import { getConfig } from '../config.js';
 import { buildFacts } from '../lib/facts.js';
 import { askMatch, REFUSAL } from '../ai/ask.js';
+import { aiCommentary } from '../ai/commentary.js';
+import { Ball } from '../models/Ball.js';
 import { createRateLimiter } from '../lib/rateLimit.js';
 import { listSummaries } from '../lib/summaries.js';
 import { listArchives } from '../lib/archive.js';
@@ -67,6 +69,13 @@ const askSchema = z.object({ question: z.string().trim().min(1).max(300) });
 
 /** 10 questions per minute per user (across matches). */
 export const askLimiter = createRateLimiter({ limit: 10, windowMs: 60_000, name: 'ask' });
+
+/** 10 AI commentary lines per minute per user (across matches). */
+export const commentaryLimiter = createRateLimiter({
+  limit: 10,
+  windowMs: 60_000,
+  name: 'commentary',
+});
 
 export const matchesRouter = Router();
 
@@ -217,6 +226,22 @@ matchesRouter.get('/:id/balls', async (req, res) => {
     return sendError(res, 404, 'NOT_FOUND', 'Match not found');
   }
   res.json({ balls: await ballsSince(matchId, parseSince(req.query.since)) });
+});
+
+/** The AI line for one ball, on request. Without AI: the predefined line, and why (`problem`). */
+matchesRouter.post('/:id/balls/:seq/commentary', requireAuth, async (req, res) => {
+  const seq = Number(req.params.seq);
+  if (!Number.isSafeInteger(seq) || seq < 1) {
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Invalid ball number');
+  }
+  const ball = await Ball.findOne({ matchId: req.params.id, seq }).lean();
+  if (!ball) return sendError(res, 404, 'NOT_FOUND', 'Ball not found');
+  const limit = await commentaryLimiter.hit(req.userId);
+  if (!limit.allowed) {
+    res.set('Retry-After', String(limit.retryAfterSec));
+    return sendError(res, 429, 'RATE_LIMITED', 'Too many requests, try again soon');
+  }
+  res.json(await aiCommentary(ball));
 });
 
 matchesRouter.post('/:id/simulate', requireAuth, requireRole('admin'), async (req, res) => {

@@ -15,7 +15,7 @@ import { setHub } from './realtime/hub.js';
 import { createRedisLeaderboard } from './redis/leaderboard.js';
 import { setLeaderboardStore } from './lib/predictions.js';
 import { chatLimiter } from './lib/chat.js';
-import { askLimiter } from './routes/matches.js';
+import { askLimiter, commentaryLimiter } from './routes/matches.js';
 import { forgotLimiter } from './routes/auth.js';
 import { createMailer, setMailer } from './lib/mailer.js';
 import { setSummaryTimeout } from './lib/summaries.js';
@@ -52,13 +52,8 @@ console.log(
     ? `LLM providers: ${llm.providers.join(' -> ')}`
     : 'LLM: no API key set, using the local chat filter and commentary templates',
 );
-let ws = null;
-setCommentaryQueue(
-  createCommentaryQueue({
-    // With Redis the fans may be on another instance, so every ball counts as watched.
-    isWatched: (matchId) => Boolean(redis) || Boolean(ws?.rooms.has(matchId)),
-  }),
-);
+// Every ball gets a predefined line; the AI writes one only when a fan clicks "AI commentary".
+setCommentaryQueue(createCommentaryQueue({ automatic: false }));
 setSummaryTimeout(config.summaryTimeoutMs);
 const mailer = createMailer(config.smtp);
 setMailer(mailer);
@@ -81,6 +76,7 @@ if (redis) {
   setHub(createRedisHub(redis));
   chatLimiter.useRedis(redis);
   askLimiter.useRedis(redis);
+  commentaryLimiter.useRedis(redis);
   forgotLimiter.useRedis(redis);
   setLeaderboardStore(createRedisLeaderboard(redis));
   setCleanupLockFactory((owner) =>
@@ -129,7 +125,7 @@ const server = createApp({ corsOrigins: config.corsOrigins }).listen(config.port
       : 'CORS_ORIGINS not set: browsers must use the same origin as the API',
   );
 });
-ws = attachWebSocket(server, {
+const ws = attachWebSocket(server, {
   isOriginAllowed: allowOrigin.configured ? allowOrigin : null,
 });
 const stopKeepAlive = startKeepAlive({
