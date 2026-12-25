@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   createLlm,
+  DEFAULT_GROQ_MODEL,
   GROQ_URL,
   geminiUrl,
   parseModerationAnswer,
@@ -101,6 +102,34 @@ describe('createLlm().complete', () => {
     const fetch = vi.fn();
     await expect(createLlm({ fetch }).complete(req)).rejects.toThrow(/No LLM provider/);
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('Groq models and quota', () => {
+  const bodyFor = async (groqModel) => {
+    const fetch = fakeFetch({ groq: async () => groqReply('x'), gemini: vi.fn() });
+    await createLlm({ ...keys, groqModel, fetch }).complete(req);
+    return JSON.parse(fetch.mock.calls[0][1].body);
+  };
+
+  it('uses the default model for one Groq no longer serves, without thinking', async () => {
+    const body = await bodyFor('llama-3.1-8b-instant');
+    expect(body).toMatchObject({ model: DEFAULT_GROQ_MODEL, reasoning_effort: 'none' });
+    expect(await bodyFor('openai/gpt-oss-20b')).toMatchObject({
+      reasoning_effort: 'low',
+      max_tokens: 220,
+    });
+  });
+
+  it('keeps the last requests of the day for chat, Ask and summaries', async () => {
+    const headers = new Headers({ 'x-ratelimit-remaining-requests': '40' });
+    const gemini = vi.fn();
+    const fetch = fakeFetch({ groq: async () => ({ ...groqReply('x'), headers }), gemini });
+    const llm = createLlm({ ...keys, fetch });
+    expect(await llm.complete({ ...req, background: true })).toBe('x');
+    await expect(llm.complete({ ...req, background: true })).rejects.toThrow(/kept for/);
+    expect(await llm.complete(req)).toBe('x');
+    expect(gemini).not.toHaveBeenCalled();
   });
 });
 

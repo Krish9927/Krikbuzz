@@ -24,6 +24,9 @@ const matchSchema = new mongoose.Schema(
     // { status: 'open' | 'done', closesAt, winner, decision: 'bat' | 'field' }, or null when the
     // match is played without a toss (lib/toss.js).
     toss: { type: mongoose.Schema.Types.Mixed, default: null },
+    // The match after this one, drawn early so fans can call its toss while this one goes on:
+    // { title, teams, kits, squads, profiles } (lib/toss.js).
+    next: { type: mongoose.Schema.Types.Mixed, default: null },
     // Optional: { [team]: [11 player names in batting order] }. Enables batter/bowler on balls.
     squads: { type: mongoose.Schema.Types.Mixed, default: null },
     // Optional: { [team]: { captain, viceCaptain, players: { [name]: skills } } } (sim/profiles.js).

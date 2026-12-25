@@ -52,17 +52,22 @@ console.log(
     ? `LLM providers: ${llm.providers.join(' -> ')}`
     : 'LLM: no API key set, using the local chat filter and commentary templates',
 );
-setCommentaryQueue(createCommentaryQueue());
+let ws = null;
+setCommentaryQueue(
+  createCommentaryQueue({
+    // With Redis the fans may be on another instance, so every ball counts as watched.
+    isWatched: (matchId) => Boolean(redis) || Boolean(ws?.rooms.has(matchId)),
+  }),
+);
 setSummaryTimeout(config.summaryTimeoutMs);
-setMailer(createMailer(config.smtp));
-if (!config.smtp.host) {
+const mailer = createMailer(config.smtp);
+setMailer(mailer);
+if (!mailer) {
   console.log(
     config.development
-      ? 'Email: SMTP_HOST not set, password reset links are printed here'
-      : 'Email: SMTP_HOST not set, password reset is off',
+      ? 'Email: SMTP_HOST or SMTP_PASS not set, password reset codes are printed here'
+      : 'Email: SMTP_HOST or SMTP_PASS not set, password reset is off',
   );
-} else if (!config.clientUrl) {
-  console.warn('Email: CLIENT_URL not set, password reset is off');
 }
 
 let redis = null;
@@ -94,6 +99,7 @@ const sim = await bootDemo({
   tossMs: config.tossMs,
   pauseMs: config.matchBreakMs,
   paceByClips: config.paceByClips,
+  ballGapMs: config.ballGapMs,
   seed: config.simSeed,
   autostart: config.simAutostart,
   redis,
@@ -123,7 +129,7 @@ const server = createApp({ corsOrigins: config.corsOrigins }).listen(config.port
       : 'CORS_ORIGINS not set: browsers must use the same origin as the API',
   );
 });
-const ws = attachWebSocket(server, {
+ws = attachWebSocket(server, {
   isOriginAllowed: allowOrigin.configured ? allowOrigin : null,
 });
 const stopKeepAlive = startKeepAlive({

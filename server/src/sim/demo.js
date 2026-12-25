@@ -19,6 +19,7 @@ export async function bootDemo({
   tossMs,
   pauseMs,
   paceByClips = false,
+  ballGapMs = 0,
   seed,
   autostart,
   redis,
@@ -33,6 +34,7 @@ export async function bootDemo({
     tossMs,
     pauseMs,
     paceByClips,
+    ballGapMs,
     seed,
     draw: drawFixture,
   });
@@ -40,7 +42,9 @@ export async function bootDemo({
   const retireOldSides = async () => {
     const match = await Match.findById(DEMO_MATCH.id).select('teams kits').lean();
     const ours = (t) => FRANCHISES.some((f) => f.name === t && f.colour === kitOf(match, t));
-    if (!match.teams.every(ours)) await sim.reset();
+    if (match.teams.every(ours)) return;
+    await Match.updateOne({ _id: DEMO_MATCH.id }, { $set: { next: null } }); // may be old as well
+    await sim.reset();
   };
   if (!redis) {
     await retireOldSides();

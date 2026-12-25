@@ -12,34 +12,83 @@ export function Shirt({ kit }) {
   );
 }
 
-/**
- * On the stadium screen until the coin is up: both sides in their shirts, a countdown, and a
- * button per side to call the toss. The call can be switched until the countdown ends.
- * toss: { pick, onPick, user }.
- */
-export function TossBoard({ match, toss, live, flipping }) {
+/** One button per side to call the toss, and what to say about it. */
+function useTossCall({ cycle, toss: { pick, onPick } }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
-  const seconds = useSecondsLeft(0, match.toss.endsAt ?? 0);
-  const open = live && !flipping && seconds > 0;
-  const { pick, onPick, user } = toss;
-
   const choose = async (team) => {
     if (team === pick) return;
     setError(null);
     setSending(true);
     try {
-      await onPick(team, match.cycle);
+      await onPick(team, cycle);
     } catch (err) {
       setError(err.status === 401 ? 'Your session has expired. Log in again.' : err.message);
     } finally {
       setSending(false);
     }
   };
+  return { sending, error, choose };
+}
 
-  let note = `Right call: ${TOSS_POINTS} points`;
-  if (pick)
-    note = open ? `You picked ${pick}. Tap the other side to switch.` : `You picked ${pick}`;
+function TossTeams({ match, pick, disabled, choose }) {
+  return (
+    <div className="toss-teams" role="group" aria-label="Call the toss">
+      {match.teams.map((team) => (
+        <button
+          key={team}
+          type="button"
+          className={`toss-team toss-team-${kitOf(match, team)}`}
+          aria-pressed={pick === team}
+          disabled={disabled}
+          onClick={() => choose(team)}
+        >
+          <Shirt kit={kitOf(match, team)} />
+          <span>{team}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function TossNote({ user, pick, open, error }) {
+  if (error) return <p role="alert">{error}</p>;
+  if (!user) return <LoginPrompt action="call the toss" />;
+  if (!pick) return <p role="status">{`Right call: ${TOSS_POINTS} points`}</p>;
+  return (
+    <p role="status">
+      {open ? `You picked ${pick}. Tap the other side to switch.` : `You picked ${pick}`}
+    </p>
+  );
+}
+
+/**
+ * The toss of the next match, open during the second innings of this one: play never stops, so
+ * the coin goes up as soon as this match ends. next: match.next; toss: { pick, onPick, user }.
+ */
+export function NextToss({ next, toss, live }) {
+  const { sending, error, choose } = useTossCall({ cycle: next.cycle, toss });
+  const { pick, user } = toss;
+  return (
+    <section className="card next-toss" aria-labelledby="next-toss-title">
+      <h2 id="next-toss-title">Next match: who wins the toss?</h2>
+      <p className="muted">The coin goes up as soon as this match ends.</p>
+      <TossTeams match={next} pick={pick} disabled={!user || !live || sending} choose={choose} />
+      <TossNote user={user} pick={pick} open={live} error={error} />
+    </section>
+  );
+}
+
+/**
+ * On the stadium screen until the coin is up: both sides in their shirts, a countdown, and a
+ * button per side to call the toss. The call can be switched until the countdown ends.
+ * toss: { pick, onPick, user }.
+ */
+export function TossBoard({ match, toss, live, flipping }) {
+  const { sending, error, choose } = useTossCall({ cycle: match.cycle, toss });
+  const seconds = useSecondsLeft(0, match.toss.endsAt ?? 0);
+  const open = live && !flipping && seconds > 0;
+  const { pick, user } = toss;
 
   return (
     <section className="stadium-board toss-board" aria-labelledby="toss-title">
@@ -49,29 +98,9 @@ export function TossBoard({ match, toss, live, flipping }) {
           {open ? `${seconds}s` : live ? 'Coin is up' : 'Waiting'}
         </strong>
       </h2>
-      <div className="toss-teams" role="group" aria-label="Call the toss">
-        {match.teams.map((team) => (
-          <button
-            key={team}
-            type="button"
-            className={`toss-team toss-team-${kitOf(match, team)}`}
-            aria-pressed={pick === team}
-            disabled={!user || !open || sending}
-            onClick={() => choose(team)}
-          >
-            <Shirt kit={kitOf(match, team)} />
-            <span>{team}</span>
-          </button>
-        ))}
-      </div>
+      <TossTeams match={match} pick={pick} disabled={!user || !open || sending} choose={choose} />
       <div className="toss-note">
-        {error ? (
-          <p role="alert">{error}</p>
-        ) : user ? (
-          <p role="status">{note}</p>
-        ) : (
-          <LoginPrompt action="call the toss" />
-        )}
+        <TossNote user={user} pick={pick} open={open} error={error} />
       </div>
     </section>
   );

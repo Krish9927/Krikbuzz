@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { validateEmail } from '../auth/validation.js';
 import { AuthStage } from '../components/AuthStage.jsx';
@@ -10,7 +9,7 @@ const FIELDS = ['email'];
 
 export function ForgotPasswordPage() {
   const form = useAuthForm({ email: '' }, FIELDS);
-  const [sentTo, setSentTo] = useState(null);
+  const navigate = useNavigate();
 
   async function onSubmit(e) {
     e.preventDefault();
@@ -21,8 +20,15 @@ export function ForgotPasswordPage() {
 
     form.setSubmitting(true);
     try {
-      await api('/api/auth/forgot-password', { method: 'POST', body: { email } });
-      setSentTo(email);
+      const { printed, noAccount } = await api('/api/auth/forgot-password', {
+        method: 'POST',
+        body: { email },
+      });
+      if (noAccount) {
+        form.setSubmitting(false);
+        return form.showErrors({ email: 'No account here has this email. Sign up first.' });
+      }
+      return navigate('/reset-password', { state: { email, printed } });
     } catch (err) {
       if (err.status === 400) form.showErrors(fieldErrorsFrom(err.details));
       else form.setFormError(err.message || 'Something went wrong. Please try again.');
@@ -33,32 +39,25 @@ export function ForgotPasswordPage() {
   return (
     <AuthStage
       title="Forgot your password?"
-      lead="Enter your email and we'll send you a link to choose a new one."
+      lead="Enter your email and we'll send you a 6-digit code to choose a new one."
       slogan="Second innings"
       submitting={form.submitting}
     >
-      {sentTo ? (
-        <p className="form-notice" role="status">
-          If {sentTo} has an account, a reset link is on its way. It works for 30 minutes. Check
-          your spam folder too.
-        </p>
-      ) : (
-        <form
-          onSubmit={onSubmit}
-          noValidate
-          aria-describedby={form.formError ? 'form-error' : undefined}
-        >
-          {form.formError && (
-            <p id="form-error" className="form-error" role="alert">
-              {form.formError}
-            </p>
-          )}
-          <FormField label="Email" type="email" autoComplete="email" {...form.bind('email')} />
-          <button type="submit" className="button button-block" disabled={form.submitting}>
-            {form.submitting ? 'Sending…' : 'Send reset link'}
-          </button>
-        </form>
-      )}
+      <form
+        onSubmit={onSubmit}
+        noValidate
+        aria-describedby={form.formError ? 'form-error' : undefined}
+      >
+        {form.formError && (
+          <p id="form-error" className="form-error" role="alert">
+            {form.formError}
+          </p>
+        )}
+        <FormField label="Email" type="email" autoComplete="email" {...form.bind('email')} />
+        <button type="submit" className="button button-block" disabled={form.submitting}>
+          {form.submitting ? 'Sending…' : 'Send code'}
+        </button>
+      </form>
       <p className="form-footer">
         <Link to="/login">Back to log in</Link>
       </p>

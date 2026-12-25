@@ -25,11 +25,11 @@ export function safeSend(ws, data, maxBuffered) {
  *
  * Server -> client messages (JSON):
  *   { type: "hello", matchId, since, match, serverTs }  first message
- *   { type: "ball", ball, replay: true, serverTs }       catch-up ball (from buffer or DB)
+ *   { type: "ball", seq, ball, replay: true, serverTs }  catch-up ball (from buffer or DB)
  *   { type: "live", lastSeq, source }                    catch-up done; live from here on
- *   { type: "ball", ball, match, serverTs }              live ball
- *   { type: "cycle", match }                             the match restarted (toss open)
- *   { type: "toss", match, scenes }                      the toss result and its video
+ *   { type: "ball", seq, ball, match, scenes, overlay?, serverTs }  live ball
+ *   { type: "cycle", match, overlay? }                   the next match started
+ *   { type: "toss", match, scenes | overlay }            the toss result and its video
  *   { type: "board", leaderboard }                       points for the toss
  *   { type: "commentary", matchId, seq, commentary }     a line for an earlier ball
  *   { type: "error", code, message }                     sent before closing with code 44xx
@@ -129,7 +129,10 @@ export function attachWebSocket(
 
   function sendReplay(client, ball) {
     if (ball.seq <= client.lastSent) return;
-    send(client.ws, JSON.stringify({ type: 'ball', ball, replay: true, serverTs: Date.now() }));
+    send(
+      client.ws,
+      JSON.stringify({ type: 'ball', seq: ball.seq, ball, replay: true, serverTs: Date.now() }),
+    );
     client.lastSent = ball.seq;
   }
 
@@ -206,7 +209,7 @@ export function attachWebSocket(
     if (room.lastSeq !== null && seq > room.lastSeq + 1) {
       // The hub skipped some balls: fill the gap from the DB for everyone at once.
       for (const ball of await ballsBetween(room.matchId, room.lastSeq, seq)) {
-        const data = JSON.stringify({ type: 'ball', ball, serverTs: Date.now() });
+        const data = JSON.stringify({ type: 'ball', seq: ball.seq, ball, serverTs: Date.now() });
         deliver(room, ball.seq, data, ball);
       }
     }

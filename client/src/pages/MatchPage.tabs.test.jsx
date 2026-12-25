@@ -183,7 +183,7 @@ describe('Innings summaries', () => {
     createdAt: '2026-12-22T10:00:00.000Z',
   });
 
-  it('loads stored summaries on live, adds broadcast ones, and clears them on a new cycle', async () => {
+  it('loads stored summaries on live, adds broadcast ones, and keeps them until the next match has its own', async () => {
     const { ws } = await openMatch({
       routes: { 'GET /api/matches/demo/summaries': () => [200, { summaries: [summary(1)] }] },
     });
@@ -194,8 +194,14 @@ describe('Innings summaries', () => {
     ws.serverSend({ type: 'innings_summary', matchId: 'demo', summary: summary(2) }); // repeated
     expect(screen.getAllByRole('region', { name: /Innings 2 summary/ })).toHaveLength(1);
 
-    ws.serverSend({ type: 'cycle', match: summaryMatch() });
-    expect(screen.queryByRole('region', { name: /summary/ })).toBeNull();
+    // The next match starts at once, before the final summary has even been written.
+    ws.serverSend({ type: 'cycle', match: { ...summaryMatch(), cycle: 2 } });
+    expect(screen.getAllByRole('region', { name: /Last match: Innings . summary/ })).toHaveLength(
+      2,
+    );
+    ws.serverSend({ type: 'innings_summary', matchId: 'demo', summary: summary(1, 2) });
+    expect(screen.getAllByRole('region', { name: /summary/ })).toHaveLength(1);
+    expect(screen.queryByRole('region', { name: /Last match/ })).toBeNull();
   });
 });
 

@@ -28,6 +28,7 @@ export async function createInningsSummary({
   matchId,
   cycle,
   innings,
+  match,
   timeoutMs,
   llm,
   log = console,
@@ -36,7 +37,7 @@ export async function createInningsSummary({
   const existing = await Summary.findOne(key).lean();
   if (existing) return summaryJson(existing);
 
-  const facts = await buildInningsFacts(matchId, cycle, innings);
+  const facts = await buildInningsFacts(matchId, cycle, innings, match);
   if (!facts) return null;
   const { highlights, source, reason } = await summarizeInnings({ facts, timeoutMs, llm });
   if (reason) log.warn(`[summary] ${matchId} innings ${innings}: template used (${reason})`);

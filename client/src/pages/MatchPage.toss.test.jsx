@@ -74,3 +74,29 @@ it('asks fans to log in before they call the toss', async () => {
   expect(side(HAWKS)).toBeDisabled();
   expect(screen.getByText(/to call the toss/)).toBeInTheDocument();
 });
+
+it('calls the next match’s toss during this one, and shows it over the play', async () => {
+  const { fetch, ws } = await openMatch({ id: 'u1', name: 'Asha', role: 'fan' });
+  const next = { cycle: 2, title: 'Next', teams: [HAWKS, FALCONS], kits };
+  ws.serverSend({ type: 'hello', matchId: 'demo', match: summary({ kits, next }) });
+  ws.serverSend({ type: 'live', lastSeq: 0 });
+  fireEvent.click(screen.getByRole('tab', { name: 'Predict' }));
+  expect(screen.getByRole('region', { name: /Next match/ })).toBeInTheDocument();
+  fireEvent.click(side(FALCONS));
+  await waitFor(() => expect(side(FALCONS)).toHaveAttribute('aria-pressed', 'true'));
+  expect(sentBody(fetch, '/toss')).toEqual({ team: FALCONS });
+
+  ws.serverSend({
+    type: 'cycle',
+    match: summary({
+      kits,
+      cycle: 2,
+      toss: { status: 'done', winner: FALCONS, decision: 'bat' },
+    }),
+    overlay: { type: 'toss', kit: 'red', ms: 5000, text: `${FALCONS} won the toss` },
+  });
+  expect(screen.getByTestId('overlay')).toHaveTextContent(`${FALCONS} won the toss`);
+  expect(screen.getByTestId('result-toast')).toHaveTextContent(`You picked ${FALCONS}: +5 points`);
+  expect(screen.getByTestId('score')).toHaveTextContent('0/0'); // play is on behind it
+  expect(screen.queryByRole('region', { name: /Next match/ })).not.toBeInTheDocument();
+});

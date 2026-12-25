@@ -109,5 +109,23 @@ export function scenesFor({ ball, state, match, overBreakMs = 0 }) {
     .map((scene) => ({ ...scene, kit }));
 }
 
+/** Between the end of a fast-forwarded clip and the next ball. */
+export const FAST_GAP_MS = 200;
+
+/**
+ * The same for play that never stops (BALL_GAP_MS): { scenes, overlay }. The delivery's video is
+ * fast-forwarded (`rate`) to end within `clipMs`. A break holds nothing up: its video is the
+ * `overlay`, shown small over the balls that follow. There is no plain over break.
+ */
+export function fastScenes({ ball, state, match, clipMs }) {
+  const [delivery, pause = null] = scenesFor({ ball, state, match });
+  const ms = Math.min(delivery.ms, clipMs);
+  const won = pause && match.status === 'completed';
+  return {
+    scenes: [{ ...delivery, ms, rate: delivery.ms / ms }],
+    overlay: won ? { ...pause, text: match.result } : pause,
+  };
+}
+
 /** How long the clips take, the gap after them included. */
 export const playTime = (scenes) => scenes.reduce((sum, s) => sum + s.ms, CLIP_GAP_MS);

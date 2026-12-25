@@ -33,9 +33,7 @@ services:
       # Comma separated browser origins allowed to call the API and open the feed.
       - key: CORS_ORIGINS # e.g. https://krikbuzz.vercel.app,https://krikbuzz-*.vercel.app
         sync: false
-      # Password reset emails; off until SMTP_HOST and CLIENT_URL are set.
-      - key: CLIENT_URL # e.g. https://krikbuzz.vercel.app
-        sync: false
+      # Password reset emails; off until SMTP_HOST is set.
       - key: SMTP_HOST # e.g. smtp.gmail.com
         sync: false
       - key: SMTP_PORT
@@ -48,6 +46,8 @@ services:
         sync: false
       - key: BALL_INTERVAL_MS
         value: '2500'
+      - key: BALL_GAP_MS # a ball at least every 3 seconds, between matches too
+        value: '2600'
       - key: SIM_SEED
         value: demo
       - key: SIM_AUTOSTART
@@ -55,7 +55,7 @@ services:
       - key: GROQ_API_KEY # optional; without LLM keys the app uses templates and the local filter
         sync: false
       - key: GROQ_MODEL
-        value: llama-3.1-8b-instant
+        value: qwen/qwen3.8-27b
       - key: GEMINI_API_KEY # optional fallback provider
         sync: false
       - key: GEMINI_MODEL

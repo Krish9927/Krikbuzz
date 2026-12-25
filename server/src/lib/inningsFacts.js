@@ -6,10 +6,11 @@ const human = (overIndex) => overIndex + 1; // over 0 is "over 1" to people
 
 /**
  * The facts of one finished innings, from MongoDB. The innings summary may only use these, and
- * every number it writes must appear in them. null if the innings has no balls.
+ * every number it writes must appear in them. null if the innings has no balls. `finished` is the
+ * match as that innings ended; without it, the match as it is now.
  */
-export async function buildInningsFacts(matchId, cycle, innings) {
-  const match = await Match.findById(matchId).lean();
+export async function buildInningsFacts(matchId, cycle, innings, finished = null) {
+  const match = finished ?? (await Match.findById(matchId).lean());
   if (!match || !match.innings[innings - 1]) return null;
   const balls = await Ball.find({ matchId, cycle, innings }).sort({ seq: 1 }).lean();
   if (balls.length === 0) return null;

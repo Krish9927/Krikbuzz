@@ -24,11 +24,14 @@ const VOLUME = 0.8;
 /** The next ball quietens the crowd over this long. */
 const NEXT_BALL_FADE_MS = 2000;
 
-/** Crowd noise for fours, fives, sixes, no-balls, wickets, wins and the toss, while sound is on. */
+/**
+ * Cheers one clip at a time; a match uses it twice, for the play and for the small overlay.
+ * Crowd noise for fours, fives, sixes, no-balls, wickets, wins and the toss, while sound is on.
+ */
 export function useCrowd(scene) {
   const on = useSoundOn();
   const stop = useRef(null);
-  const { key, type, isBreak, startedAt } = scene ?? {};
+  const { key, type, isBreak, startedAt, rate = 1 } = scene ?? {};
 
   useEffect(() => {
     if (!on) return undefined;
@@ -46,8 +49,8 @@ export function useCrowd(scene) {
         stop.current?.();
         stop.current = playSound('celebration', { volume: VOLUME });
       },
-      Math.max(0, startedAt + at - Date.now()),
+      Math.max(0, startedAt + at / rate - Date.now()),
     );
     return () => clearTimeout(timer);
-  }, [on, key, type, isBreak, startedAt]);
+  }, [on, key, type, isBreak, startedAt, rate]);
 }

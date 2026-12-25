@@ -177,6 +177,16 @@ describe('commentary queue', () => {
     });
   });
 
+  it('spends no LLM call on a match nobody watches', async () => {
+    const llm = llmReturning(async () => 'line');
+    setLlm(llm);
+    setCommentaryQueue(createCommentaryQueue({ isWatched: () => false }));
+    await ingestBall('q', { runs: 4 });
+    const line = async () => (await Ball.findOne({ matchId: 'q' }).lean()).commentary?.source;
+    await expect.poll(line).toBe('template');
+    expect(llm.complete).not.toHaveBeenCalled();
+  });
+
   it('runs at most 2 LLM calls at once and drops the oldest waiting balls beyond 20', async () => {
     let active = 0;
     let maxActive = 0;

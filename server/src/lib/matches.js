@@ -130,9 +130,13 @@ export async function ensureMatch({
 /**
  * Starts the next cycle: fresh first innings, new shirt colours, cycle + 1. lastSeq is kept.
  * With `tossMs` it begins with a toss, whose predictions stay open that long. With `fixture`
- * (sim/franchises.js) other sides play: { title, teams, kits, squads, profiles }.
+ * (sim/franchises.js) other sides play: { title, teams, kits, squads, profiles }. `toss` is one
+ * already decided, and `overlay` its video.
  */
-export async function startNewCycle(matchId, { tossMs = 0, fixture = null } = {}) {
+export async function startNewCycle(
+  matchId,
+  { tossMs = 0, fixture = null, toss = null, overlay = null } = {},
+) {
   const match = await Match.findById(matchId);
   if (!match) throw new Error(`Match ${matchId} not found`);
   const updated = await Match.findOneAndUpdate(
@@ -146,8 +150,10 @@ export async function startNewCycle(matchId, { tossMs = 0, fixture = null } = {}
         innings: freshInnings(fixture?.teams ?? match.teams, match.maxOvers),
         result: null,
         completedAt: null,
-        toss: tossMs > 0 ? openToss(tossMs) : null,
-        conditions: (fixture ?? match).profiles ? rollConditions(matchId, match.cycle + 1) : null,
+        toss: toss ?? (tossMs > 0 ? openToss(tossMs) : null),
+        next: null,
+        conditions:
+          (fixture?.profiles ?? match.profiles) ? rollConditions(matchId, match.cycle + 1) : null,
       },
       $inc: { cycle: 1 },
     },
@@ -157,9 +163,16 @@ export async function startNewCycle(matchId, { tossMs = 0, fixture = null } = {}
   await rebuildLeaderboard(matchId, updated.cycle).catch((err) =>
     console.error(`[leaderboard] new cycle rebuild failed: ${err.message}`),
   );
-  getHub().publish(matchId, JSON.stringify({ type: 'cycle', match: matchSummary(updated) }));
+  getHub().publish(
+    matchId,
+    JSON.stringify({ type: 'cycle', match: matchSummary(updated), ...(overlay && { overlay }) }),
+  );
   return updated;
 }
+
+/** The next match for clients: they can call its toss now. */
+const nextJson = ({ next, cycle }) =>
+  next && { cycle: cycle + 1, title: next.title, teams: next.teams, kits: next.kits };
 
 /** The match fields clients need, without simulator internals. */
 export function matchSummary(match) {
@@ -169,6 +182,7 @@ export function matchSummary(match) {
     teams: match.teams,
     kits: Object.fromEntries(match.teams.map((t) => [t, kitOf(match, t)])),
     toss: tossJson(match.toss),
+    next: nextJson(match) ?? null,
     maxOvers: match.maxOvers,
     status: match.status,
     cycle: match.cycle,

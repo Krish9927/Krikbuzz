@@ -61,6 +61,7 @@ describe('live feed', () => {
     const balls = ballsOf(c.messages);
     expect(balls.map((m) => m.ball.seq)).toEqual([4, 5, 6, 7, 8]);
     for (const m of balls) {
+      expect(m.seq).toBe(m.ball.seq);
       expect(m.replay).toBeUndefined();
       expect(typeof m.serverTs).toBe('number');
       expect(m.match).toMatchObject({ id: M, lastSeq: m.ball.seq });
@@ -142,6 +143,17 @@ describe('live feed', () => {
     await ingest(1); // seq 4 arrives: 2 and 3 must be fetched from the DB first
     await c.waitFor(untilSeq(4));
     expect(seqsOf(c.messages)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('puts seq at the top level of replayed balls too', async () => {
+    await ingest(3);
+    const c = open({ matchId: M, since: 0 });
+    await c.waitFor(isLive, 5000, 'live');
+    expect(ballsOf(c.messages).map((m) => [m.replay, m.seq])).toEqual([
+      [true, 1],
+      [true, 2],
+      [true, 3],
+    ]);
   });
 
   it('replays nothing and goes live when since is at the latest seq', async () => {
