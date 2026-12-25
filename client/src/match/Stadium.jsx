@@ -9,11 +9,20 @@ import { Shirt, TossBoard } from './TossBoard.jsx';
 const reducedMotion = () =>
   Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
 
+/** Sets the speed of a video, also for when its file has loaded (loading resets it). */
+const atRate = (rate) => (video) => {
+  if (!video) return;
+  video.defaultPlaybackRate = rate;
+  video.playbackRate = rate;
+};
+
 /** One clip, once. Its last frame stays until the next clip replaces it. */
-function Clip({ scene, onEnded, onNoVideo }) {
+function Clip({ scene, onProgress, onEnded, onNoVideo }) {
+  const rate = scene.rate ?? 1;
   const [src] = useState(() => clipSrc(scene.type, scene.kit)); // must not change while it plays
   return (
     <video
+      ref={atRate(rate)}
       className="stadium-video"
       src={src}
       autoPlay
@@ -24,9 +33,25 @@ function Clip({ scene, onEnded, onNoVideo }) {
       data-testid="clip"
       data-clip={scene.type}
       data-kit={scene.kit}
+      onTimeUpdate={(e) =>
+        !scene.loop && onProgress(scene.key, (e.currentTarget.currentTime * 1000) / rate)
+      }
       onEnded={() => onEnded(scene.key)}
       onError={() => onNoVideo(scene.key)}
     />
+  );
+}
+
+/** A break, the winners or the toss, small in a corner: play goes on behind it. */
+function Overlay({ overlay, still }) {
+  const [src] = useState(() => clipSrc(overlay.type, overlay.kit));
+  return (
+    <figure className="stadium-overlay" data-testid="overlay" data-clip={overlay.type}>
+      {!still && (
+        <video src={src} autoPlay muted loop={overlay.loop} playsInline aria-hidden="true" />
+      )}
+      <figcaption role="status">{overlay.text ?? BREAK_LABELS[overlay.type]}</figcaption>
+    </figure>
   );
 }
 
@@ -151,11 +176,13 @@ function Flash({ ball }) {
  * the first ball: the toss, first the board to call it on, then its video.
  */
 export function Stadium({ feed, score, playback, toss }) {
-  const { scene, onEnded, onNoVideo } = playback;
+  const { scene, overlay, onProgress, onEnded, onNoVideo } = playback;
   useCrowd(scene);
+  useCrowd(overlay);
   const [still] = useState(reducedMotion);
   const kit = battingKit(feed.match);
   const tossing = tossOpen(feed.match);
+  const tossNext = Boolean(feed.match.next); // its toss is called now, and shown in the overlay
   // With no clip to show, the players wait on the field.
   const idle = { key: `idle-${kit}`, type: 'idle', kit, loop: true };
   const now = scene && (hasVideo(scene.type) ? scene : idle);
@@ -164,9 +191,9 @@ export function Stadium({ feed, score, playback, toss }) {
 
   useEffect(() => {
     if (still) return;
-    if (tossing) preloadToss();
-    else preloadClips(kit);
-  }, [still, tossing, kit]);
+    if (tossing || tossNext) preloadToss();
+    if (!tossing) preloadClips(kit);
+  }, [still, tossing, tossNext, kit]);
   // Nothing will report the end of a missing or repeating video: these scenes go by the clock.
   const key = scene?.key;
   const byClock = still || Boolean(scene && (scene.loop || !hasVideo(scene.type)));
@@ -185,8 +212,15 @@ export function Stadium({ feed, score, playback, toss }) {
       <div className="stadium-field">
         <div className="stadium-screen" style={{ backgroundImage: `url(${ground})` }}>
           {clip && !still && (
-            <Clip key={clip.key} scene={clip} onEnded={onEnded} onNoVideo={onNoVideo} />
+            <Clip
+              key={clip.key}
+              scene={clip}
+              onProgress={onProgress}
+              onEnded={onEnded}
+              onNoVideo={onNoVideo}
+            />
           )}
+          {overlay && <Overlay key={overlay.key} overlay={overlay} still={still} />}
           <p className="stadium-mini" aria-hidden="true">
             {`${score.runs}/${score.wickets}`}
             <small>{`${score.overs} ov`}</small>

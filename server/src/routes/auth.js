@@ -6,7 +6,7 @@ import { sendError } from '../lib/errors.js';
 import { getConfig } from '../config.js';
 import { getMailer } from '../lib/mailer.js';
 import { createRateLimiter } from '../lib/rateLimit.js';
-import { createReset, resetEmail, resetLink, resetPassword } from '../lib/passwordReset.js';
+import { createReset, resetEmail, resetPassword } from '../lib/passwordReset.js';
 
 const email = z.string().trim().toLowerCase().pipe(z.email());
 
@@ -25,7 +25,14 @@ const loginSchema = z.object({
 });
 
 const forgotSchema = z.object({ email });
-const resetSchema = z.object({ token: z.string().min(1).max(200), password });
+const resetSchema = z.object({
+  email,
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Enter the 6 digits from the email.'),
+  password,
+});
 
 /** 3 reset emails per 15 minutes per address, counted whether or not it is registered. */
 export const forgotLimiter = createRateLimiter({
@@ -88,9 +95,9 @@ authRouter.post('/forgot-password', async (req, res) => {
   const data = validate(forgotSchema, req.body, res);
   if (!data) return;
 
-  const { clientUrl, development } = getConfig();
+  const { development } = getConfig();
   const mailer = getMailer();
-  if (!clientUrl || (!mailer && !development)) {
+  if (!mailer && !development) {
     return sendError(res, 503, 'EMAIL_UNAVAILABLE', "Password reset isn't available right now");
   }
   const limit = await forgotLimiter.hit(data.email);
@@ -100,16 +107,22 @@ authRouter.post('/forgot-password', async (req, res) => {
   }
 
   const reset = await createReset(data.email);
+  // A developer's own server says what is wrong; anywhere else that would tell who is registered.
+  if (!reset && development) return res.json({ ok: true, noAccount: true });
+  if (!mailer) {
+    console.log(
+      `[mail] Email is not set up (SMTP_HOST, SMTP_PASS). Password reset code: ${reset.code}`,
+    );
+    return res.json({ ok: true, printed: true });
+  }
   res.json({ ok: true });
   if (!reset) return;
 
-  const link = resetLink(clientUrl, reset.token);
-  if (!mailer) {
-    console.log(`[mail] SMTP_HOST is not set. Password reset link: ${link}`);
-    return;
-  }
   try {
-    await mailer.send({ to: reset.user.email, ...resetEmail({ name: reset.user.name, link }) });
+    await mailer.send({
+      to: reset.user.email,
+      ...resetEmail({ name: reset.user.name, code: reset.code }),
+    });
   } catch (err) {
     console.error(`[mail] Could not send the password reset email: ${err.message}`);
   }
@@ -118,8 +131,8 @@ authRouter.post('/forgot-password', async (req, res) => {
 authRouter.post('/reset-password', async (req, res) => {
   const data = validate(resetSchema, req.body, res);
   if (!data) return;
-  if (!(await resetPassword(data.token, data.password))) {
-    return sendError(res, 400, 'INVALID_RESET_TOKEN', 'This reset link is invalid or has expired');
+  if (!(await resetPassword(data))) {
+    return sendError(res, 400, 'INVALID_RESET_CODE', 'That code is wrong or has expired');
   }
   res.json({ ok: true });
 });

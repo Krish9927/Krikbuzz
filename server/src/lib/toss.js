@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto';
 import { Match } from '../models/Match.js';
 import { Prediction } from '../models/Prediction.js';
 import { getHub } from '../realtime/hub.js';
-import { freshInnings, kitOf, matchSummary, openToss } from './matches.js';
+import { freshInnings, kitOf, matchSummary, openToss, pickKits, startNewCycle } from './matches.js';
 import { getLeaderboardStore, leaderboard, PredictionError } from './predictions.js';
 import { TOSS_CLIP_MS } from './clips.js';
 
@@ -48,16 +48,32 @@ export async function startToss({ _id: matchId, maxOvers }, tossMs, fixture = nu
   return match;
 }
 
-/** Saves or switches a fan's call of the toss. Throws PredictionError once it is closed. */
+/**
+ * Draws the match after this one, so its toss can be called while this one goes on (play that
+ * never stops has no time for a toss in between). Clients see it with the next ball.
+ */
+export async function announceNext(match, fixture = null) {
+  const next = fixture ?? { title: match.title, teams: match.teams, kits: pickKits(match.teams) };
+  await Match.updateOne({ _id: match._id, cycle: match.cycle, next: null }, { $set: { next } });
+}
+
+/**
+ * Saves or switches a fan's call of the toss: the next match's if it is announced, else this
+ * one's. Throws PredictionError once it is closed.
+ */
 export async function pickToss({ match, userId, team }) {
   const closed = new PredictionError(409, 'LOCKED', 'Predictions for the toss are closed');
-  if (!match.teams.includes(team)) {
+  const { next } = match;
+  if (!(next ?? match).teams.includes(team)) {
     throw new PredictionError(400, 'VALIDATION_ERROR', 'Pick one of the two teams');
   }
-  if (!tossOpen(match) || Date.now() >= new Date(match.toss.closesAt).getTime()) throw closed;
+  const open = tossOpen(match) && Date.now() < new Date(match.toss.closesAt).getTime();
+  if (!next && !open) throw closed;
+  const cycle = next ? match.cycle + 1 : match.cycle;
+  let pick;
   try {
-    return await Prediction.findOneAndUpdate(
-      { ...tossKey(match._id, match.cycle), userId, scoredAt: null },
+    pick = await Prediction.findOneAndUpdate(
+      { ...tossKey(match._id, cycle), userId, scoredAt: null },
       { $set: { toss: team } },
       { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
     );
@@ -65,18 +81,59 @@ export async function pickToss({ match, userId, team }) {
     if (err.code === 11000) throw closed; // already scored
     throw err;
   }
+  // The coin of the next match goes up the moment this one ends: a call saved too late is void.
+  if (next && !(await Match.exists({ _id: match._id, cycle: match.cycle, status: 'live' }))) {
+    const { deletedCount } = await Prediction.deleteOne({ _id: pick._id, scoredAt: null });
+    if (deletedCount) throw closed;
+  }
+  return pick;
 }
+
+const coin = () => randomInt(2);
+
+/** Tosses the coin: { winner, decision, teams }, with the side batting first at teams[0]. */
+function drawToss(sides, random = coin) {
+  const winner = sides[random()];
+  const loser = sides.find((t) => t !== winner);
+  const decision = random() === 0 ? 'bat' : 'field';
+  return { winner, decision, teams: decision === 'bat' ? [winner, loser] : [loser, winner] };
+}
+
+/** The toss video to show small over the play, and what happened in words. */
+const tossOverlay = ({ winner, decision }, kit) => ({
+  type: 'toss',
+  ms: TOSS_CLIP_MS,
+  kit,
+  text: `${winner} won the toss and chose to ${decision}`,
+});
+
+/**
+ * Starts the next match with its toss already decided, so the first ball can follow at once. It is
+ * the announced match (announceNext) or, if there is none, `fixture`, or the same sides again.
+ */
+export async function startTossedCycle(matchId, { fixture = null, random } = {}) {
+  const match = await Match.findById(matchId).select('teams next').lean();
+  const sides = match.next ?? fixture ?? { teams: match.teams };
+  const { teams, ...toss } = drawToss(sides.teams, random);
+  const kits = sides.kits ?? pickKits(teams);
+  const updated = await startNewCycle(matchId, {
+    fixture: { ...sides, teams, kits },
+    toss: { status: 'done', ...toss },
+    overlay: tossOverlay(toss, kits[toss.winner]),
+  });
+  await scoreToss({ matchId, cycle: updated.cycle, winner: toss.winner }).catch(scoringFailed);
+  return updated;
+}
+
+const scoringFailed = (err) => console.error('[predictions] scoring the toss failed:', err);
 
 /**
  * Tosses the coin: picks the winner and what they choose, puts the side batting first at
  * teams[0], publishes the toss video and scores the calls. The result is drawn only now, so
- * nothing gives it away before. Returns { match, scenes }, or null if it was tossed already.
+ * nothing gives it away before. With `overlay` the video plays over the first balls. Returns { match, scenes }, or null if it was tossed already.
  */
-export async function flipToss(match, { random = () => randomInt(2) } = {}) {
-  const winner = match.teams[random()];
-  const loser = match.teams.find((t) => t !== winner);
-  const decision = random() === 0 ? 'bat' : 'field';
-  const teams = decision === 'bat' ? [winner, loser] : [loser, winner];
+export async function flipToss(match, { random, overlay = false } = {}) {
+  const { winner, decision, teams } = drawToss(match.teams, random);
   const updated = await Match.findOneAndUpdate(
     { _id: match._id, cycle: match.cycle, 'toss.status': 'open' },
     {
@@ -91,14 +148,19 @@ export async function flipToss(match, { random = () => randomInt(2) } = {}) {
     { returnDocument: 'after' },
   );
   if (!updated) return null;
-  const scenes = [{ type: 'toss', ms: TOSS_CLIP_MS, kit: kitOf(updated, winner) }];
+  const kit = kitOf(updated, winner);
+  const scenes = overlay ? [] : [{ type: 'toss', ms: TOSS_CLIP_MS, kit }];
   getHub().publish(
     match._id,
-    JSON.stringify({ type: 'toss', match: matchSummary(updated), scenes, serverTs: Date.now() }),
+    JSON.stringify({
+      type: 'toss',
+      match: matchSummary(updated),
+      scenes,
+      ...(overlay && { overlay: tossOverlay({ winner, decision }, kit) }),
+      serverTs: Date.now(),
+    }),
   );
-  await scoreToss({ matchId: match._id, cycle: match.cycle, winner }).catch((err) =>
-    console.error('[predictions] scoring the toss failed:', err),
-  );
+  await scoreToss({ matchId: match._id, cycle: match.cycle, winner }).catch(scoringFailed);
   return { match: updated, scenes };
 }
 

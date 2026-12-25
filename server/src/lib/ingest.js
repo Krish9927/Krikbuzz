@@ -8,7 +8,7 @@ import { getCommentaryQueue } from '../ai/commentary.js';
 import { initialLineup, nextLineup } from './players.js';
 import { nextStats, upcomingBowler } from '../sim/model.js';
 import { ballEvents } from './events.js';
-import { pickDismissal, scenesFor } from './clips.js';
+import { fastScenes, pickDismissal, scenesFor } from './clips.js';
 import { profileOf } from '../sim/profiles.js';
 import { awardCycle } from './awards.js';
 import { scheduleInningsSummary } from './summaries.js';
@@ -30,11 +30,19 @@ export class IngestError extends Error {
  *    take seq = lastSeq + 1. A concurrent ingest makes the guard fail and we retry, so
  *    seqs are unique, strictly increasing and never reused or reset.
  * 3. Insert the ball, then publish it to the hub.
- * Returns { ball, match, scenes }: scenes are the animations to play (lib/clips.js).
+ * Returns { ball, match, scenes }: scenes are the animations to play (lib/clips.js). With `clipMs`
+ * they are fast-forwarded to fit that time, and breaks do not stop play.
+ *
+ * To save round trips the simulator passes the match it has just read (`known`, a lean copy) and
+ * other fields to save with it (`alsoSet`). `onTime` is awaited before the ball is published.
  */
-export async function ingestBall(matchId, outcome, { overBreakMs = 0 } = {}) {
+export async function ingestBall(
+  matchId,
+  outcome,
+  { overBreakMs = 0, clipMs = 0, known = null, alsoSet = {}, onTime = null } = {},
+) {
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
-    const match = await Match.findById(matchId).lean();
+    const match = (attempt === 0 && known) || (await Match.findById(matchId).lean());
     if (!match) throw new IngestError('NOT_FOUND', `Match ${matchId} not found`);
     if (match.status !== 'live') throw new IngestError('NOT_LIVE', 'Match is not live');
 
@@ -42,7 +50,7 @@ export async function ingestBall(matchId, outcome, { overBreakMs = 0 } = {}) {
     const current = match.innings[inningsIndex];
     const { state, ball } = applyBall(current.state, outcome); // throws on invalid outcome
 
-    const update = { [`innings.${inningsIndex}.state`]: state };
+    const update = { ...alsoSet, [`innings.${inningsIndex}.state`]: state };
 
     // Players (only when the match has squads): who faced and who bowled this delivery.
     let players = { batter: null, bowler: null };
@@ -95,14 +103,19 @@ export async function ingestBall(matchId, outcome, { overBreakMs = 0 } = {}) {
       innings: inningsIndex + 1,
     });
     const stored = toBallJson(doc);
-    const scenes = scenesFor({ ball: stored, state, match: updated, overBreakMs });
+    const { scenes, overlay = null } = clipMs
+      ? fastScenes({ ball: stored, state, match: updated, clipMs })
+      : { scenes: scenesFor({ ball: stored, state, match: updated, overBreakMs }) };
+    await onTime?.();
     getHub().publish(
       matchId,
       JSON.stringify({
         type: 'ball',
+        seq: stored.seq,
         ball: stored,
         match: matchSummary(updated),
         scenes,
+        ...(overlay && { overlay }),
         serverTs: Date.now(), // lets clients measure delivery latency
       }),
     );
@@ -126,6 +139,7 @@ export async function ingestBall(matchId, outcome, { overBreakMs = 0 } = {}) {
         matchId,
         cycle: match.cycle,
         innings: inningsIndex + 1,
+        match: updated, // the next match may have replaced it in the database by then
       });
       // The match ended: archive the cycle once its last summary is stored (data retention).
       if (updated.status === 'completed') {

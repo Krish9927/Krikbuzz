@@ -4,6 +4,7 @@ import { startDb, stopDb } from './helpers/db.js';
 import {
   CLIP_GAP_MS,
   CLIP_MS,
+  FAST_GAP_MS,
   TOSS_CLIP_MS,
   RAIN_MS,
   deliveryClip,
@@ -16,6 +17,7 @@ import { ensureMatch, KITS } from '../src/lib/matches.js';
 import { rollConditions } from '../src/sim/conditions.js';
 import { nextStats } from '../src/sim/model.js';
 import { createSimulator, disposeAllSimulators } from '../src/sim/simulator.js';
+import { getHub } from '../src/realtime/hub.js';
 import { Ball } from '../src/models/Ball.js';
 
 /** Length of an mp4 in ms, from its mvhd box. */
@@ -173,5 +175,51 @@ describe('simulator pacing', () => {
     expect(needed).toBe(CLIP_MS[deliveryClip(first)] + CLIP_GAP_MS);
     expect(waited).toBeGreaterThanOrEqual(needed - 100);
     expect(waited).toBeLessThan(needed + 1500);
+  });
+
+  it('with BALL_GAP_MS never stops: not for an over, an innings or a new match', async () => {
+    await ensureMatch({ id: 'fast', title: 'A vs B', teams: ['A', 'B'], maxOvers: 1 });
+    const at = [];
+    const events = [];
+    const unsubscribe = getHub().subscribe('fast', (json) => {
+      const msg = JSON.parse(json);
+      events.push(msg);
+      if (msg.type === 'ball') at.push(Date.now());
+    });
+    const gapMs = 300;
+    const sim = createSimulator({
+      matchId: 'fast',
+      intervalMs: 20,
+      ballGapMs: gapMs,
+      tossMs: 15_000,
+      overBreakMs: 5000,
+      pauseMs: 5000,
+      paceByClips: true,
+    });
+    await sim.start();
+    const third = () => events.some((e) => e.type === 'ball' && e.ball.cycle === 3);
+    await expect.poll(third, { timeout: 14_000, interval: 50 }).toBe(true);
+    await sim.stop();
+    unsubscribe();
+
+    const gaps = at.slice(1).map((t, i) => t - at[i]);
+    expect(Math.max(...gaps)).toBeLessThan(gapMs * 2);
+    expect([...gaps].sort((a, b) => a - b)[gaps.length >> 1]).toBeGreaterThan(gapMs - 50);
+
+    const balls = events.filter((e) => e.type === 'ball');
+    expect(balls.map((e) => e.seq)).toEqual(balls.map((_, i) => i + 1));
+    for (const { scenes } of balls) {
+      expect(scenes).toHaveLength(1);
+      expect(scenes[0].ms).toBe(gapMs - FAST_GAP_MS);
+      expect(scenes[0].rate).toBeCloseTo(CLIP_MS[scenes[0].type] / scenes[0].ms);
+    }
+    expect(balls.some((e) => e.overlay?.type === 'inningsbreak')).toBe(true);
+    const cycle = events.find((e) => e.type === 'cycle' && e.match.cycle === 2);
+    expect(cycle.match.toss.status).toBe('done');
+    expect(cycle.overlay).toMatchObject({
+      type: 'toss',
+      kit: cycle.match.kits[cycle.match.toss.winner],
+    });
+    expect(cycle.overlay.text).toContain('won the toss');
   });
 });

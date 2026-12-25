@@ -40,15 +40,31 @@ export function corsOrigins(env = process.env) {
   return [DEV_CORS_ORIGINS, list].filter(Boolean).join(',');
 }
 
+/**
+ * The database to use. Two servers on one database bowl the same match twice, and each sends the
+ * videos of only its own balls. So a developer's machine whose URI names no database gets its own
+ * (krikbuzz-dev) instead of sharing the default one with the live server. Render sets RENDER.
+ */
+export function databaseUri({ MONGODB_URI, NODE_ENV, RENDER } = {}) {
+  if (!MONGODB_URI) return 'mongodb://127.0.0.1:27017/krikbuzz';
+  const unnamed = /^(mongodb(?:\+srv)?:\/\/[^/?]+)\/?(\?.*)?$/.exec(MONGODB_URI.trim());
+  if (!unnamed || NODE_ENV === 'production' || RENDER) return MONGODB_URI;
+  return `${unnamed[1]}/krikbuzz-dev${unnamed[2] ?? ''}`;
+}
+
 export function getConfig() {
   const config = {
     port: Number(process.env.PORT) || 4000,
-    mongodbUri: process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/krikbuzz',
+    mongodbUri: databaseUri(process.env),
     jwtSecret: process.env.JWT_SECRET,
     jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
     adminEmail: process.env.ADMIN_EMAIL,
     adminPassword: process.env.ADMIN_PASSWORD,
     ballIntervalMs: Number(process.env.BALL_INTERVAL_MS) || 2000,
+    // Play that never stops: a ball at least this often, videos fast-forwarded to fit. 0 plays them
+    // in full instead, with the breaks, toss and pause between matches set below.
+    ballGapMs:
+      process.env.PACE_BY_CLIPS === 'false' ? 0 : wholeNumber(process.env.BALL_GAP_MS, 2600),
     // Pause after the last ball of each over; 0 turns it off.
     overBreakMs: wholeNumber(process.env.OVER_BREAK_MS, 5000),
     // Predictions for the toss stay open this long; 0 plays without a toss.
@@ -60,9 +76,9 @@ export function getConfig() {
     simSeed: process.env.SIM_SEED || 'demo',
     simAutostart: process.env.SIM_AUTOSTART !== 'false',
     groqApiKey: process.env.GROQ_API_KEY || undefined,
-    groqModel: process.env.GROQ_MODEL || undefined,
+    groqModel: process.env.GROQ_MODEL?.trim() || undefined,
     geminiApiKey: process.env.GEMINI_API_KEY || undefined,
-    geminiModel: process.env.GEMINI_MODEL || undefined,
+    geminiModel: process.env.GEMINI_MODEL?.trim() || undefined,
     llmTimeoutMs: Number(process.env.LLM_TIMEOUT_MS) || 2000,
     askTimeoutMs: Number(process.env.ASK_TIMEOUT_MS) || 5000,
     summaryTimeoutMs: Number(process.env.SUMMARY_TIMEOUT_MS) || 8000,
@@ -70,7 +86,7 @@ export function getConfig() {
     production: isProduction(),
     development: (process.env.NODE_ENV ?? '').trim() === 'development',
     corsOrigins: corsOrigins(),
-    // Password reset emails: SMTP login, sender, and where the client runs (for the link).
+    // Password reset emails: SMTP login and sender.
     smtp: {
       host: process.env.SMTP_HOST || '',
       port: Number(process.env.SMTP_PORT) || 587,
@@ -78,7 +94,6 @@ export function getConfig() {
       pass: process.env.SMTP_PASS || '',
       from: process.env.MAIL_FROM || '',
     },
-    clientUrl: process.env.CLIENT_URL || (isProduction() ? '' : 'http://localhost:5173'),
     keepAliveUrl: process.env.KEEPALIVE_URL || undefined,
     keepAliveIntervalMs: Number(process.env.KEEPALIVE_INTERVAL_MS) || 10 * 60_000,
     // Redis: shared hub, rate limits, leaderboard and simulator leader lock. Unset = one instance.

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPlayback, IDLE, presentFeed } from '../match/playback.js';
 
 /**
- * Holds each ball's result until its video has played (see match/playback.js). Give the socket
+ * Holds each ball's result until its video shows it (see match/playback.js). Give the socket
  * `onMessage`; `deliver` then gets the same messages when it is their time. `present(feed)` hides
  * the balls still being played, and `scene` is the clip to show now.
  */
@@ -33,8 +33,10 @@ export function usePlayback(matchId, deliver) {
   const view = state.matchId === matchId ? state.view : IDLE;
   return {
     scene: view.scene,
+    overlay: view.overlay,
     present: (feed) => presentFeed(feed, view),
     onMessage: useCallback((msg) => player.current?.receive(msg), []),
+    onProgress: useCallback((key, ms) => player.current?.progress(key, ms), []),
     onEnded: useCallback((key) => player.current?.ended(key), []),
     onNoVideo: useCallback((key) => player.current?.useClock(key), []),
   };

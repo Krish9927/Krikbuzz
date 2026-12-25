@@ -1,10 +1,10 @@
-/** End-of-innings card: the innings total and its three highlights. */
-export function InningsSummaryCard({ summary }) {
+/** End-of-innings card: the innings total and its three highlights. `past`: of the last match. */
+export function InningsSummaryCard({ summary, past = false }) {
   const titleId = `summary-${summary.cycle}-${summary.innings}`;
   return (
     <section className="card innings-summary" aria-labelledby={titleId}>
       <h2 id={titleId}>
-        Innings {summary.innings} summary
+        {past && 'Last match: '}Innings {summary.innings} summary
         <span className="innings-summary-score">
           {summary.battingTeam} {summary.runs}/{summary.wickets} ({summary.overs} ov)
         </span>
@@ -22,13 +22,13 @@ export function InningsSummaryCard({ summary }) {
   );
 }
 
-/** Every summary of the current cycle, latest innings first. */
-export function InningsSummaries({ summaries }) {
+/** The summaries of match `cycle`, or of the last one until it has its own; latest first. */
+export function InningsSummaries({ summaries, cycle }) {
   if (!summaries?.length) return null;
   return (
     <div className="innings-summaries">
       {[...summaries].reverse().map((s) => (
-        <InningsSummaryCard key={`${s.cycle}-${s.innings}`} summary={s} />
+        <InningsSummaryCard key={`${s.cycle}-${s.innings}`} summary={s} past={s.cycle < cycle} />
       ))}
     </div>
   );

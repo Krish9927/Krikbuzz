@@ -1702,6 +1702,46 @@ h2 {
   width: 100%;
   height: 100%;
 }
+/* A break, the winners or the toss, small in a corner: play goes on behind it. On the left: the
+   videos write what happened at the bottom right. */
+.stadium-overlay {
+  position: absolute;
+  left: 1.5%;
+  bottom: 2.5%;
+  z-index: 1;
+  width: 32%;
+  margin: 0;
+  border: 0.25cqw solid #ffd21f;
+  border-radius: 0.8cqw;
+  overflow: hidden;
+  background: #0a120f;
+  color: #fff;
+  box-shadow: 0 0.6cqw 2cqw rgb(0 0 0 / 50%);
+  animation: overlay-in 250ms ease-out;
+}
+.stadium-overlay video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+.stadium-overlay figcaption {
+  padding: 0.5cqw 0.8cqw;
+  font-size: max(1.4cqw, 0.7rem);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+    transform: translateY(12%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stadium-overlay {
+    animation: none;
+  }
+}
 /* The empty screen is at the same place in every video. */
 .stadium-board,
 .stadium-mini {
@@ -1941,6 +1981,28 @@ h2 {
 .toss-note a {
   color: #ffd21f;
 }
+/* The next match's toss, on the Predict tab. */
+.next-toss {
+  margin-bottom: 0.75rem;
+}
+.next-toss .toss-teams {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  margin: 0.6rem 0;
+}
+.next-toss .toss-team {
+  gap: 0.35rem;
+  min-height: 5rem;
+  padding: 0.5rem;
+  border-width: 2px;
+  border-radius: 10px;
+  font-size: 0.95rem;
+}
+.next-toss .toss-team .shirt {
+  width: 2.25rem;
+  height: 2.25rem;
+}
 .toss-result {
   margin: 0 0 0.75rem;
   font-weight: 600;
@@ -2017,6 +2079,9 @@ h2 {
   .stadium-board .board-over,
   .stadium-board .board-timer {
     grid-column: 1 / -1;
+  }
+  .stadium-board .board-side dd {
+    font-size: inherit;
   }
   .stadium-board .board-score {
     font-size: 2.5rem;

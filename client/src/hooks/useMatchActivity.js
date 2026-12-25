@@ -67,7 +67,6 @@ export function useMatchActivity(matchId, token) {
   // Read by onMessage (an event handler) to work out the result toast.
   const picksRef = useRef(current.picks);
   const tossRef = useRef(current.tossPick);
-  const cycleRef = useRef(0); // the match being shown
   useEffect(() => {
     picksRef.current = current.picks;
     tossRef.current = current.tossPick;
@@ -116,6 +115,20 @@ export function useMatchActivity(matchId, token) {
       .catch(() => {}); // optional extra
   }, [matchId, update]);
 
+  /** Tells a fan how their call of this match's toss went. */
+  const tossToast = useCallback(
+    ({ cycle, toss }) => {
+      const pick = tossRef.current;
+      if (toss?.status !== 'done' || pick?.cycle !== cycle) return;
+      const points = pick.team === toss.winner ? TOSS_POINTS : 0;
+      update((s) => ({
+        ...s,
+        toast: { toss: true, winner: toss.winner, team: pick.team, points, at: Date.now() },
+      }));
+    },
+    [update],
+  );
+
   const onMessage = useCallback(
     (msg) => {
       switch (msg.type) {
@@ -130,16 +143,15 @@ export function useMatchActivity(matchId, token) {
           update((s) => ({ ...s, awards: { cycle: msg.cycle, awards: msg.awards } }));
           break;
         case 'innings_summary':
-          // A slow summary of the last match must not land on the new one.
-          if (msg.summary.cycle < cycleRef.current) break;
           update((s) => ({ ...s, summaries: mergeSummaries(s.summaries, [msg.summary]) }));
           break;
         case 'cycle':
-          // A new match: last cycle's cards go, and the board (per cycle) starts from zero. The
-          // version bump stops an older board fetch from bringing the old totals back.
+          // A new match: the board (per cycle) starts from zero. The version bump stops an older
+          // board fetch from bringing the old totals back. The last match's summaries stay until
+          // the new one has its own: the final one is written while the new match is on already.
           boardVersion.current += 1;
-          cycleRef.current = msg.match?.cycle ?? 0;
-          update((s) => ({ ...s, summaries: [], board: [], boardError: null }));
+          update((s) => ({ ...s, board: [], boardError: null }));
+          if (msg.match) tossToast(msg.match);
           break;
         case 'archive':
           update((s) => ({ ...s, archives: mergeArchives(s.archives, [msg.archive]) }));
@@ -147,17 +159,9 @@ export function useMatchActivity(matchId, token) {
         case 'chat':
           update((s) => ({ ...s, chat: mergeChat(s.chat ?? [], [msg.message]) }));
           break;
-        case 'toss': {
-          const { cycle, toss } = msg.match;
-          const pick = tossRef.current;
-          if (pick?.cycle !== cycle) break;
-          const points = pick.team === toss.winner ? TOSS_POINTS : 0;
-          update((s) => ({
-            ...s,
-            toast: { toss: true, winner: toss.winner, team: pick.team, points, at: Date.now() },
-          }));
+        case 'toss':
+          tossToast(msg.match);
           break;
-        }
         case 'board': // points for the toss
           boardVersion.current += 1;
           update((s) => ({ ...s, board: msg.leaderboard, boardError: null }));
@@ -191,7 +195,7 @@ export function useMatchActivity(matchId, token) {
           break;
       }
     },
-    [loadBoard, loadChat, loadSummaries, loadArchives, loadAwards, update],
+    [loadBoard, loadChat, loadSummaries, loadArchives, loadAwards, tossToast, update],
   );
 
   /** Posts a chat message; throws ApiError (429, 422, 400, 401...) for the composer to show. */

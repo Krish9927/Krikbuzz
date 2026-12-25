@@ -7,7 +7,9 @@ import { flipToss, scoreToss, TOSS_POINTS } from '../src/lib/toss.js';
 import { archiveCycle } from '../src/lib/archive.js';
 import { leaderboard } from '../src/lib/predictions.js';
 import { getHub } from '../src/realtime/hub.js';
+import { summariesIdle } from '../src/lib/summaries.js';
 import { Match } from '../src/models/Match.js';
+import { Summary } from '../src/models/Summary.js';
 import { drawFixture } from '../src/sim/franchises.js';
 import { createSimulator, disposeAllSimulators } from '../src/sim/simulator.js';
 
@@ -145,4 +147,48 @@ describe('the toss', () => {
     expect(pickKits(['A', 'B'], () => 0.1)).toEqual({ A: 'red', B: 'yellow' });
     expect(pickKits(['A', 'B'], () => 0.9)).toEqual({ A: 'yellow', B: 'red' });
   });
+
+  it('is called during the second innings when play never stops', async () => {
+    const sim = createSimulator({
+      matchId: M,
+      tossMs: TOSS_MS,
+      ballGapMs: 1000,
+      draw: drawFixture,
+    });
+    let r = await sim.step(); // no waiting: the coin goes up and the first ball is bowled
+    expect(r.type).toBe('ball');
+    expect((await stored()).toss.status).toBe('done');
+    await pick((await stored()).teams[0]).expect(409); // too late for this match's
+
+    while (!(await stored()).next) r = await sim.step();
+    expect((await stored()).currentInnings).toBe(1);
+    const { next, teams: played } = await stored();
+    await sim.step();
+    expect(events.findLast((e) => e.type === 'ball').match.next).toEqual({
+      cycle: 2,
+      title: next.title,
+      teams: next.teams,
+      kits: next.kits,
+    });
+    await pick('Nobody XI').expect(400);
+    await pick(next.teams[0]).expect(200);
+    await pick(next.teams[1], tokens[1]).expect(200);
+
+    while (r.status !== 'completed') r = await sim.step();
+    expect((await sim.step()).type).toBe('cycle');
+    const match = await stored();
+    expect(match).toMatchObject({ cycle: 2, next: null, title: next.title, kits: next.kits });
+    expect([...match.teams].sort()).toEqual([...next.teams].sort());
+    const right = match.toss.winner === next.teams[0] ? 'Asha' : 'Ravi';
+    const board = await leaderboard(M, 2);
+    expect(board[0]).toMatchObject({ name: right, points: TOSS_POINTS });
+    expect(board[1].points).toBe(0);
+    await pick(match.teams[0]).expect(409);
+
+    // The last match's summary has its own teams and result, though the next one is on.
+    await summariesIdle();
+    const last = await Summary.findOne({ matchId: M, cycle: 1, innings: 2 }).lean();
+    expect([last.facts.bowlingTeam, last.facts.battingTeam]).toEqual(played);
+    expect(last.facts.result).toMatch(/won by|tied/);
+  }, 60_000);
 });
