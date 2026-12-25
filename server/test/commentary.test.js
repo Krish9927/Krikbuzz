@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import request from 'supertest';
 import { startDb, clearDb, stopDb } from './helpers/db.js';
 import { startWsServer, connect, isLive } from './helpers/ws.js';
 import {
@@ -7,6 +8,7 @@ import {
   templateCommentary,
   generateCommentary,
   createCommentaryQueue,
+  aiCommentary,
   setCommentaryQueue,
   PROMPT_FIELDS,
   COMMENTARY_SYSTEM_PROMPT,
@@ -16,6 +18,10 @@ import { setLlm, createFakeLlm } from '../src/ai/llm.js';
 import { ensureMatch } from '../src/lib/matches.js';
 import { ingestBall } from '../src/lib/ingest.js';
 import { Ball } from '../src/models/Ball.js';
+import { User } from '../src/models/User.js';
+import { signToken } from '../src/lib/auth.js';
+import { createApp } from '../src/app.js';
+import { commentaryLimiter } from '../src/routes/matches.js';
 import { getHub } from '../src/realtime/hub.js';
 import { applyBall, createInnings } from '../src/lib/scoring.js';
 
@@ -177,10 +183,10 @@ describe('commentary queue', () => {
     });
   });
 
-  it('spends no LLM call on a match nobody watches', async () => {
+  it('spends no LLM call on its own when commentary is on request', async () => {
     const llm = llmReturning(async () => 'line');
     setLlm(llm);
-    setCommentaryQueue(createCommentaryQueue({ isWatched: () => false }));
+    setCommentaryQueue(createCommentaryQueue({ automatic: false }));
     await ingestBall('q', { runs: 4 });
     const line = async () => (await Ball.findOne({ matchId: 'q' }).lean()).commentary?.source;
     await expect.poll(line).toBe('template');
@@ -227,6 +233,83 @@ describe('commentary queue', () => {
     expect(performance.now() - started).toBeLessThan(50);
     expect(queue.stats).toEqual({ running: 2, pending: 20 });
     return queue.idle();
+  });
+});
+
+describe('AI commentary on request', () => {
+  const app = createApp();
+  let token;
+  const ask = (seq, auth = token) => {
+    const req = request(app).post(`/api/matches/q/balls/${seq}/commentary`);
+    return auth ? req.set('Authorization', `Bearer ${auth}`) : req;
+  };
+  const template = { text: '0.1: SIX! That sails over the rope. Score 6/0.', source: 'template' };
+
+  beforeAll(startDb);
+  afterAll(stopDb);
+  beforeEach(async () => {
+    await clearDb();
+    commentaryLimiter.reset();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await ensureMatch({ id: 'q', title: 'Q', teams: ['A', 'B'] });
+    await ingestBall('q', { runs: 6 });
+    token = signToken(await User.create({ email: 'c@x.io', passwordHash: 'x', name: 'C' }));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    setLlm(createFakeLlm());
+  });
+
+  it('writes, stores and sends the line once, however many fans click', async () => {
+    const llm = llmReturning(async () => 'Launched into the stands!');
+    setLlm(llm);
+    const events = [];
+    const off = getHub().subscribe('q', (j) => events.push(JSON.parse(j)));
+    const commentary = { text: 'Launched into the stands!', source: 'llm' };
+
+    const ball = await Ball.findOne({ matchId: 'q', seq: 1 }).lean();
+    const both = await Promise.all([aiCommentary(ball), aiCommentary(ball)]);
+    expect(both).toEqual([
+      { commentary, problem: null },
+      { commentary, problem: null },
+    ]);
+    const res = await ask(1);
+    off();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ commentary, problem: null });
+    expect(llm.complete).toHaveBeenCalledTimes(1);
+    expect(events).toMatchObject([{ type: 'commentary', matchId: 'q', seq: 1, commentary }]);
+  });
+
+  it.each([
+    ['limit', Object.assign(new Error('groq HTTP 429'), { limited: true })],
+    ['unavailable', new Error('groq HTTP 500')],
+  ])('answers with the predefined line and problem "%s"', async (problem, err) => {
+    setLlm(llmReturning(() => Promise.reject(err)));
+    const res = await ask(1);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ commentary: template, problem });
+
+    // A failure is not remembered: a later click tries again.
+    setLlm(llmReturning(async () => 'Huge!'));
+    expect((await ask(1)).body.commentary).toEqual({ text: 'Huge!', source: 'llm' });
+  });
+
+  it('gives up on a slow LLM', async () => {
+    const ball = await Ball.findOne({ matchId: 'q', seq: 1 }).lean();
+    const result = await aiCommentary(ball, { llm: slowLlm(10_000), timeoutMs: 50 });
+    expect(result).toEqual({ commentary: template, problem: 'unavailable' });
+  });
+
+  it('needs a login and an existing ball, and is rate limited', async () => {
+    expect((await ask(1, null)).status).toBe(401);
+    expect((await ask('abc')).status).toBe(400);
+    expect((await ask(99)).status).toBe(404);
+    for (let i = 0; i < 10; i++) expect((await ask(1)).status).toBe(200);
+    const res = await ask(1);
+    expect(res.status).toBe(429);
+    expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
   });
 });
 

@@ -8,9 +8,9 @@
  * failed or slow Groq call goes straight to Gemini, and if that fails too the call throws.
  * Callers always have a non-LLM fallback (local blocklist, commentary template).
  *
- * A free plan allows far fewer requests a day than a match has balls. So `background` work (the
- * commentary) uses only the first provider, and stops while the requests left there, as Groq
- * reports them, are down to `reserve`: those are for chat moderation, Ask and the summaries.
+ * A free plan allows few requests a day. So `background` work (the commentary) skips Groq while the
+ * requests left there, as Groq reports them, are down to `reserve`: those are for chat moderation,
+ * Ask and the summaries. An error thrown because a request limit was reached has `limited: true`.
  */
 export const DEFAULT_GROQ_MODEL = 'qwen/qwen3.8-27b';
 /** Models Groq no longer serves (HTTP 404): settings that still name one get the default. */
@@ -58,7 +58,10 @@ export function createLlm({
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (provider === 'groq') noteQuota(res);
-    if (!res.ok) throw new Error(`${provider} HTTP ${res.status}`);
+    if (!res.ok) {
+      const err = new Error(`${provider} HTTP ${res.status}`);
+      throw Object.assign(err, { limited: res.status === 429 });
+    }
     return res.json();
   }
 
@@ -100,6 +103,8 @@ export function createLlm({
     geminiApiKey && { name: 'gemini', call: gemini },
   ].filter(Boolean);
 
+  const groqReserved = () => quota.left <= reserve && Date.now() - quota.at < QUOTA_RECHECK_MS;
+
   async function complete({
     system,
     prompt,
@@ -108,20 +113,24 @@ export function createLlm({
     background = false,
   }) {
     if (providers.length === 0) throw new Error('No LLM provider configured');
-    if (background && quota.left <= reserve && Date.now() - quota.at < QUOTA_RECHECK_MS) {
-      throw new Error('LLM requests are kept for chat, Ask and summaries');
-    }
     const errors = [];
-    for (const provider of background ? providers.slice(0, 1) : providers) {
+    let limited = false;
+    for (const provider of providers) {
+      if (background && provider.name === 'groq' && groqReserved()) {
+        limited = true;
+        errors.push('groq requests are kept for chat, Ask and summaries');
+        continue;
+      }
       try {
         const text = (await provider.call({ system, prompt, maxTokens, temperature }))?.trim();
         if (!text) throw new Error(`${provider.name} returned no text`);
         return text;
       } catch (err) {
+        limited ||= Boolean(err.limited);
         errors.push(err.name === 'TimeoutError' ? `${provider.name} timed out` : err.message);
       }
     }
-    throw new Error(`LLM failed: ${errors.join('; ')}`);
+    throw Object.assign(new Error(`LLM failed: ${errors.join('; ')}`), { limited });
   }
 
   return {

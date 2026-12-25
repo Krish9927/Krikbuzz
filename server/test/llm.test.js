@@ -123,13 +123,23 @@ describe('Groq models and quota', () => {
 
   it('keeps the last requests of the day for chat, Ask and summaries', async () => {
     const headers = new Headers({ 'x-ratelimit-remaining-requests': '40' });
-    const gemini = vi.fn();
+    const gemini = vi.fn(async () => geminiReply('from gemini'));
     const fetch = fakeFetch({ groq: async () => ({ ...groqReply('x'), headers }), gemini });
     const llm = createLlm({ ...keys, fetch });
     expect(await llm.complete({ ...req, background: true })).toBe('x');
-    await expect(llm.complete({ ...req, background: true })).rejects.toThrow(/kept for/);
-    expect(await llm.complete(req)).toBe('x');
     expect(gemini).not.toHaveBeenCalled();
+    // Groq's last requests are kept, so commentary moves on to Gemini.
+    expect(await llm.complete({ ...req, background: true })).toBe('from gemini');
+    expect(await llm.complete(req)).toBe('x');
+    expect(gemini).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks the error when a request limit was reached, and only then', async () => {
+    const answer = (status) => async () => new Response('{}', { status });
+    const failing = (groq, gemini) =>
+      createLlm({ ...keys, fetch: fakeFetch({ groq: answer(groq), gemini: answer(gemini) }) });
+    await expect(failing(429, 429).complete(req)).rejects.toMatchObject({ limited: true });
+    await expect(failing(500, 503).complete(req)).rejects.toMatchObject({ limited: false });
   });
 });
 
