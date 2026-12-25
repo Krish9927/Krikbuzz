@@ -7,14 +7,18 @@ import { createApp } from '../src/app.js';
 import { User } from '../src/models/User.js';
 import { createMailer, setMailer } from '../src/lib/mailer.js';
 import { forgotLimiter } from '../src/routes/auth.js';
-import { resetEmail } from '../src/lib/passwordReset.js';
+import { RESET_ATTEMPTS, resetEmail } from '../src/lib/passwordReset.js';
 import { seedAdmin } from '../src/seed.js';
 
 const app = createApp();
 const fan = { name: 'Rohit', email: 'fan@example.com', password: 'password123' };
 const post = (path, body) => request(app).post(`/api/auth/${path}`).send(body);
 const forgot = (email = fan.email) => post('forgot-password', { email });
-const tokenIn = (mail) => mail.text.match(/\/reset-password#token=(\S+)/)[1];
+const codeIn = (mail) => mail.text.match(/^\d{6}$/m)[0];
+const reset = (code, password = 'newpass456', email = fan.email) =>
+  post('reset-password', { email, code, password });
+/** Another code than the right one. */
+const wrong = (code) => String((Number(code) + 1) % 1_000_000).padStart(6, '0');
 
 let sent;
 beforeAll(startDb);
@@ -33,23 +37,22 @@ afterEach(() => {
 });
 
 describe('forgot and reset password', () => {
-  it('emails a link that sets a new password, once', async () => {
-    vi.stubEnv('CLIENT_URL', 'https://krikbuzz.example/');
+  it('emails a six-digit code that sets a new password, once', async () => {
     await forgot(' FAN@example.com ').expect(200, { ok: true });
     expect(sent).toHaveLength(1);
     expect(sent[0].to).toBe(fan.email);
-    expect(sent[0].text).toContain('https://krikbuzz.example/reset-password#token=');
 
-    const token = tokenIn(sent[0]);
+    const code = codeIn(sent[0]);
+    expect(sent[0].html).toContain(code);
     const stored = await User.findOne({ email: fan.email }).lean();
-    expect(JSON.stringify(stored)).not.toContain(token);
+    expect(stored.resetCodeHash).toHaveLength(64);
 
-    await post('reset-password', { token, password: 'newpass456' }).expect(200, { ok: true });
+    await reset(code).expect(200, { ok: true });
     await post('login', { email: fan.email, password: fan.password }).expect(401);
     await post('login', { email: fan.email, password: 'newpass456' }).expect(200);
 
-    const again = await post('reset-password', { token, password: 'another789' }).expect(400);
-    expect(again.body.error.code).toBe('INVALID_RESET_TOKEN');
+    const again = await reset(code, 'another789').expect(400);
+    expect(again.body.error.code).toBe('INVALID_RESET_CODE');
   });
 
   it('answers the same for an unknown email and sends nothing', async () => {
@@ -57,27 +60,51 @@ describe('forgot and reset password', () => {
     expect(sent).toHaveLength(0);
   });
 
-  it('never emails a link for an admin account', async () => {
+  it('never emails a code for an admin account', async () => {
     await seedAdmin({ email: 'admin@example.com', password: 'adminpass123' });
     await forgot('admin@example.com').expect(200, { ok: true });
     expect(sent).toHaveLength(0);
   });
 
-  it('refuses expired, replaced and made-up tokens', async () => {
+  it('resets an admin whose address sends the emails', async () => {
+    vi.stubEnv('MAIL_FROM', 'Krikbuzz Live <Admin@example.com>');
+    await seedAdmin({ email: 'admin@example.com', password: 'adminpass123' });
+    await seedAdmin({ email: 'other@example.com', password: 'adminpass123' });
+    await forgot('other@example.com').expect(200);
+    expect(sent).toHaveLength(0);
+    await forgot('admin@example.com').expect(200);
+    await reset(codeIn(sent[0]), 'newpass456', 'admin@example.com').expect(200);
+    const res = await post('login', { email: 'admin@example.com', password: 'newpass456' });
+    expect(res.body.user.role).toBe('admin');
+  });
+
+  it('refuses expired and replaced codes, and those of another account', async () => {
     await forgot();
     await forgot();
-    const [first, second] = sent.map(tokenIn);
-    await post('reset-password', { token: first, password: 'newpass456' }).expect(400);
+    const [first, second] = sent.map(codeIn);
+    if (first !== second) await reset(first).expect(400);
+    await post('signup', { ...fan, email: 'other@example.com' }).expect(201);
+    await reset(second, 'newpass456', 'other@example.com').expect(400);
     await User.updateOne({ email: fan.email }, { resetExpiresAt: new Date(Date.now() - 1) });
-    await post('reset-password', { token: second, password: 'newpass456' }).expect(400);
-    await post('reset-password', { token: 'made-up', password: 'newpass456' }).expect(400);
+    await reset(second).expect(400);
     await post('login', fan).expect(200);
+  });
+
+  it('stops accepting a code after too many wrong ones, also sent at once', async () => {
+    await forgot();
+    const code = codeIn(sent[0]);
+    await Promise.all(Array.from({ length: RESET_ATTEMPTS }, () => reset(wrong(code)).expect(400)));
+    await reset(code).expect(400);
+    await forgot();
+    await reset(codeIn(sent[1])).expect(200);
   });
 
   it('validates the email and the new password', async () => {
     await forgot('nope').expect(400);
-    const res = await post('reset-password', { token: 'x', password: 'short' }).expect(400);
+    const res = await reset('123456', 'short').expect(400);
     expect(res.body.error.details[0].path).toBe('password');
+    const bad = await reset('12345').expect(400);
+    expect(bad.body.error.details[0].path).toBe('code');
   });
 
   it('limits requests per email, registered or not', async () => {
@@ -97,24 +124,28 @@ describe('forgot and reset password', () => {
     );
   });
 
-  it('without email settings: prints the link in development, 503 anywhere else', async () => {
+  it('without email settings: prints the code in development, 503 anywhere else', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     setMailer(null);
     vi.stubEnv('NODE_ENV', 'production');
     await forgot().expect(503);
     expect(log).not.toHaveBeenCalled();
     vi.stubEnv('NODE_ENV', 'development');
-    await forgot().expect(200);
-    expect(log).toHaveBeenCalledWith(expect.stringContaining('/reset-password#token='));
+    await forgot().expect(200, { ok: true, printed: true });
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/reset code: \d{6}$/));
+    await forgot('nobody@example.com').expect(200, { ok: true, noAccount: true });
   });
 
   it('escapes the name in the HTML email', () => {
-    expect(resetEmail({ name: '<b>x</b>', link: 'http://a' }).html).not.toContain('<b>');
+    expect(resetEmail({ name: '<b>x</b>', code: '123456' }).html).not.toContain('<b>');
   });
 });
 
 describe('createMailer', () => {
-  it('is null without a host', () => expect(createMailer({ host: '' })).toBeNull());
+  it('is null without a host, or with a user but no password', () => {
+    expect(createMailer({ host: '' })).toBeNull();
+    expect(createMailer({ host: 'smtp.example.com', user: 'a', pass: '' })).toBeNull();
+  });
 
   it('delivers over SMTP', async () => {
     let received = '';

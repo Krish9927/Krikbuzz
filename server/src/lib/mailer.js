@@ -8,9 +8,9 @@ export const setMailer = (next) => {
   mailer = next;
 };
 
-/** Sends through SMTP with Nodemailer; null when SMTP_HOST is not set. */
+/** Sends through SMTP with Nodemailer; null when SMTP_HOST, or the user's password, is not set. */
 export function createMailer({ host, port, user, pass, from }) {
-  if (!host) return null;
+  if (!host || (user && !pass)) return null;
   const transport = nodemailer.createTransport({
     host,
     port,
