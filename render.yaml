@@ -33,7 +33,10 @@ services:
       # Comma separated browser origins allowed to call the API and open the feed.
       - key: CORS_ORIGINS # e.g. https://krikbuzz.vercel.app,https://krikbuzz-*.vercel.app
         sync: false
-      # Password reset emails; off until SMTP_HOST is set.
+      # Password reset emails; off until BREVO_API_KEY and MAIL_FROM are set.
+      # The free plan blocks the usual SMTP ports, so SMTP_* works only on a paid one.
+      - key: BREVO_API_KEY
+        sync: false
       - key: SMTP_HOST # e.g. smtp.gmail.com
         sync: false
       - key: SMTP_PORT

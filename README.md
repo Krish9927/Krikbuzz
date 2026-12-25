@@ -171,6 +171,7 @@ indexes are the backstop.
 - **Changing a video:** replace it in both `client/public/clips/red` and `yellow`, then update `CLIP_MS`
   (`server/src/lib/clips.js`) and `RESULT_AT_MS` (`client/src/match/clips.js`).
 - **Development database:** if `MONGODB_URI` names no database, a local server uses `krikbuzz-dev`.
-- **Password reset** needs `SMTP_*`. In development without it, the code is printed in the terminal.
+- **Password reset** needs `SMTP_*` or `BREVO_API_KEY`. In development without them, the code is
+  printed in the terminal.
 - **Login token** is kept in `localStorage`: simple, but a script injected into the page could read it.
 - **Branches:** features go into `develop`, and `develop` into `main` (production).

@@ -5,7 +5,7 @@ import request from 'supertest';
 import { startDb, clearDb, stopDb } from './helpers/db.js';
 import { createApp } from '../src/app.js';
 import { User } from '../src/models/User.js';
-import { createMailer, setMailer } from '../src/lib/mailer.js';
+import { BREVO_URL, createMailer, setMailer } from '../src/lib/mailer.js';
 import { forgotLimiter } from '../src/routes/auth.js';
 import { RESET_ATTEMPTS, resetEmail } from '../src/lib/passwordReset.js';
 import { seedAdmin } from '../src/seed.js';
@@ -145,6 +145,30 @@ describe('createMailer', () => {
   it('is null without a host, or with a user but no password', () => {
     expect(createMailer({ host: '' })).toBeNull();
     expect(createMailer({ host: 'smtp.example.com', user: 'a', pass: '' })).toBeNull();
+  });
+
+  it('sends through the Brevo API when it has a key, and reports a refusal', async () => {
+    const fetch = vi.fn(async () => ({ ok: true }));
+    const settings = { host: 'smtp.x', brevoApiKey: 'k', from: 'Krikbuzz Live <a@b.co>', fetch };
+    await createMailer(settings).send({ to: 'fan@b.co', subject: 'Hi', text: 'T', html: '<p>' });
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe(BREVO_URL);
+    expect(init.headers['api-key']).toBe('k');
+    expect(JSON.parse(init.body)).toEqual({
+      sender: { name: 'Krikbuzz Live', email: 'a@b.co' },
+      to: [{ email: 'fan@b.co' }],
+      subject: 'Hi',
+      textContent: 'T',
+      htmlContent: '<p>',
+    });
+    fetch.mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: async () => ({ message: 'Key not found' }),
+    });
+    await expect(
+      createMailer(settings).send({ to: 'x@b.co', subject: 'Hi', text: 'T' }),
+    ).rejects.toThrow('Brevo HTTP 401 Key not found');
   });
 
   it('delivers over SMTP', async () => {
