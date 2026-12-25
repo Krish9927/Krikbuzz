@@ -106,12 +106,63 @@ export async function generateCommentary(ball, { timeoutMs = 2500, llm = getLlm(
   return { text: templateCommentary(ball), source: 'template' };
 }
 
+/** Stores the line on its ball and sends it to everyone watching. */
+async function saveCommentary(matchId, seq, commentary) {
+  await Ball.updateOne({ matchId, seq }, { $set: { commentary } });
+  getHub().publish(
+    matchId,
+    JSON.stringify({ type: 'commentary', matchId, seq, commentary, serverTs: Date.now() }),
+  );
+}
+
+const asking = new Map(); // "matchId:seq" -> the request in progress, shared by everyone who clicks
+
+/**
+ * The AI line for one stored ball, written when a fan asks for it. It is stored and sent to all
+ * fans, so a ball costs at most one successful request. Resolves to { commentary, problem }:
+ * problem is null, or why this is the predefined line: 'limit' (no AI requests left) or
+ * 'unavailable'.
+ */
+export function aiCommentary(ball, { timeoutMs = 5000, llm = getLlm() } = {}) {
+  if (ball.commentary?.source === 'llm') {
+    return Promise.resolve({ commentary: ball.commentary, problem: null });
+  }
+  const key = `${ball.matchId}:${ball.seq}`;
+  if (!asking.has(key)) {
+    asking.set(
+      key,
+      askForLine(ball, { timeoutMs, llm }).finally(() => asking.delete(key)),
+    );
+  }
+  return asking.get(key);
+}
+
+async function askForLine(ball, { timeoutMs, llm }) {
+  let text = null;
+  let problem = 'unavailable';
+  try {
+    const { system, prompt } = buildCommentaryPrompt(ball);
+    const request = llm.complete({ system, prompt, maxTokens: 60, background: true });
+    text = cleanCommentary(await withTimeout(request, timeoutMs));
+  } catch (err) {
+    if (err.limited) problem = 'limit';
+    console.warn(`[commentary] ${ball.matchId} seq ${ball.seq}: ${err.message}`);
+  }
+  if (!text) {
+    return { commentary: { text: templateCommentary(ball), source: 'template' }, problem };
+  }
+  const commentary = { text, source: 'llm' };
+  await saveCommentary(ball.matchId, ball.seq, commentary);
+  return { commentary, problem: null };
+}
+
 /**
  * Bounded commentary queue. It runs at most `concurrency` LLM calls at once and keeps at most
  * `maxPending` waiting balls; past that the OLDEST waiting ball is dropped from the LLM and gets
  * the template right away. enqueue() is synchronous and never waits, so it cannot block ingest.
  *
- * While nobody watches a match (isWatched), its balls get the template: AI requests are limited.
+ * With `automatic: false` every ball gets the template at once, and a fan asks for the AI line of a
+ * ball with aiCommentary(): AI requests are limited.
  *
  * Each result is stored on the ball (ball.commentary) and published as
  * { type: "commentary", matchId, seq, commentary: { text, source }, serverTs }.
@@ -120,7 +171,7 @@ export function createCommentaryQueue({
   concurrency = 2,
   maxPending = 20,
   timeoutMs = 2500,
-  isWatched = () => true,
+  automatic = true,
 } = {}) {
   const pending = [];
   let running = 0;
@@ -128,17 +179,7 @@ export function createCommentaryQueue({
 
   async function finish(job, commentary) {
     try {
-      await Ball.updateOne({ matchId: job.matchId, seq: job.ball.seq }, { $set: { commentary } });
-      getHub().publish(
-        job.matchId,
-        JSON.stringify({
-          type: 'commentary',
-          matchId: job.matchId,
-          seq: job.ball.seq,
-          commentary,
-          serverTs: Date.now(),
-        }),
-      );
+      await saveCommentary(job.matchId, job.ball.seq, commentary);
     } catch (err) {
       console.error('[commentary] could not store/publish:', err.message);
     }
@@ -160,7 +201,7 @@ export function createCommentaryQueue({
 
   return {
     enqueue(matchId, ball) {
-      if (!isWatched(matchId)) {
+      if (!automatic) {
         finish({ matchId, ball }, { text: templateCommentary(ball), source: 'template' });
         return;
       }

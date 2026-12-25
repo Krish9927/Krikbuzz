@@ -116,7 +116,11 @@ export function MatchPage() {
   });
 
   const tabs = shown && [
-    { id: 'commentary', label: 'Commentary', panel: <BallFeed balls={shown.balls} matchId={id} /> },
+    {
+      id: 'commentary',
+      label: 'Commentary',
+      panel: <BallFeed balls={shown.balls} matchId={id} token={token} />,
+    },
     { id: 'conditions', label: 'Conditions', panel: <ConditionsPanel squad={squad} /> },
     { id: 'squad', label: 'Squad', panel: <SquadPanel squad={squad} /> },
     {

@@ -648,6 +648,40 @@ h2 {
   overflow-wrap: anywhere;
   min-width: 0;
 }
+.feed-body {
+  min-width: 0;
+}
+.ai-button {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ai-button:hover {
+  text-decoration: underline;
+}
+.ai-button[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: progress;
+}
+.ai-badge {
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.35rem;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+.ai-message {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
 
 @media (min-width: 48rem) {
   .match-centre-top h1 {

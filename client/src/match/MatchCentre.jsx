@@ -9,6 +9,7 @@ import {
 } from './score.js';
 import { Stadium } from './Stadium.jsx';
 import { tossOpen, tossResult } from './toss.js';
+import { LoginPrompt } from './LoginPrompt.jsx';
 import { RecentOvers } from './RecentOvers.jsx';
 import { api } from '../api/client.js';
 import { useThrottledValue } from '../hooks/useThrottledValue.js';
@@ -50,11 +51,82 @@ export const FEED_MORE_OVERS = 2;
 /** How far back (in balls) one fetch of older commentary reaches. */
 const FEED_LOOKBACK = 300;
 
+const AI_PROBLEM = {
+  limit: 'AI limit reached for now. Showing the standard commentary.',
+  unavailable: "AI isn't available right now. Showing the standard commentary.",
+};
+
+/**
+ * One ball's line. It is predefined until a fan clicks "AI commentary"; if the AI has no requests
+ * left, a message says so and the predefined line stays. Without `matchId` there is no button.
+ */
+function BallCommentary({ ball, matchId, token }) {
+  const [answer, setAnswer] = useState(null);
+  const [message, setMessage] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  // An AI line someone else asked for arrives on the ball itself.
+  const commentary =
+    ball.commentary?.source === 'llm' ? ball.commentary : (answer ?? ball.commentary);
+  const isAi = commentary?.source === 'llm';
+
+  async function askAi() {
+    if (loading) return;
+    if (!token) {
+      setMessage(<LoginPrompt action="get AI commentary" />);
+      return;
+    }
+    setLoading(true);
+    setMessage(null);
+    try {
+      const result = await api(`/api/matches/${matchId}/balls/${ball.seq}/commentary`, {
+        method: 'POST',
+        token,
+      });
+      setAnswer(result.commentary);
+      setMessage(AI_PROBLEM[result.problem] ?? null);
+    } catch (err) {
+      setMessage(
+        err.status === 401
+          ? 'Your session has expired. Log in again to get AI commentary.'
+          : err.status === 429
+            ? `Too many requests. Try again in ${err.retryAfter ?? 60}s.`
+            : err.message,
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="feed-body">
+      <p className={commentary ? 'feed-text' : 'feed-text muted'}>
+        {commentary?.text ?? describeBall(ball)}
+        {isAi && <span className="ai-badge">AI</span>}
+      </p>
+      {matchId && !isAi && (
+        <button
+          type="button"
+          className="ai-button"
+          onClick={askAi}
+          aria-disabled={loading}
+          aria-label={`AI commentary for ball ${ball.label}`}
+        >
+          {loading ? 'Writing…' : 'AI commentary'}
+        </button>
+      )}
+      <div className="ai-message" role="status">
+        {!isAi && message}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Ball-by-ball commentary, newest first: the last two overs, then "View more" for earlier ones.
  * With `matchId`, overs older than the balls the page loaded are fetched from the server.
  */
-export function BallFeed({ balls, matchId }) {
+export function BallFeed({ balls, matchId, token }) {
   const [shown, setShown] = useState(FEED_FIRST_OVERS);
   const [older, setOlder] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -106,9 +178,7 @@ export function BallFeed({ balls, matchId }) {
                   >
                     <span className="feed-label">{b.label}</span>
                     <BallChip ball={b} />
-                    <p className={b.commentary ? 'feed-text' : 'feed-text muted'}>
-                      {b.commentary?.text ?? describeBall(b)}
-                    </p>
+                    <BallCommentary ball={b} matchId={matchId} token={token} />
                   </li>
                 ))}
               </ol>
