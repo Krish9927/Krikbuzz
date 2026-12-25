@@ -92,6 +92,40 @@ describe('playback', () => {
     expect(playing()).toBe('dot');
   });
 
+  it('shows the score when the video does, and follows a video that started late', () => {
+    p.receive(ball(1, 'four', 'overbreak'));
+    vi.advanceTimersByTime(4000); // still loading
+    p.progress('1:0', 100);
+    p.progress('1:0', 2500);
+    expect(got()).toEqual([]);
+    p.progress('1:0', 2700);
+    expect(got()).toEqual([1]);
+    expect(playing()).toBe('four'); // the clip plays on with the new score
+    vi.advanceTimersByTime(2200); // past the time it would have ended if it had started at once
+    expect(playing()).toBe('four');
+    p.ended('1:0');
+    expect(playing()).toBe('overbreak');
+    expect(got()).toEqual([1]);
+  });
+
+  it('shows the score at the same moment without a video', () => {
+    p.receive(ball(1, 'one'));
+    p.useClock('1:0');
+    vi.advanceTimersByTime(3200);
+    expect(got()).toEqual([]);
+    vi.advanceTimersByTime(200);
+    expect(got()).toEqual([1]);
+    expect(playing()).toBe('one');
+  });
+
+  it('keeps the board of an innings until its last clip has ended', () => {
+    p.receive(ball(1, 'wicket', 'inningsbreak'));
+    p.progress('1:0', 4000);
+    expect(got()).toEqual([]);
+    p.ended('1:0');
+    expect(got()).toEqual([1]);
+  });
+
   it('moves on when a clip stalls, and by the clock when there is no video', () => {
     p.receive(ball(1, 'dot'));
     vi.advanceTimersByTime(5000 + CLIP_GRACE_MS - 1);
@@ -124,5 +158,31 @@ describe('playback', () => {
     p.receive(ball(4, 'dot'));
     expect(got()).toEqual([1, 2, 'hello', 3, 4]);
     expect(playing()).toBe(null);
+  });
+
+  it('shows a fast-forwarded result as much sooner as the video runs faster', () => {
+    const msg = ball(1, 'four'); // shows it 2600 ms in
+    msg.scenes = [{ type: 'four', ms: 2000, rate: 2 }];
+    p.receive(msg);
+    expect(view.scene.rate).toBe(2);
+    p.progress('1:0', 1250);
+    expect(got()).toEqual([]);
+    p.progress('1:0', 1300);
+    expect(got()).toEqual([1]);
+  });
+
+  it('plays breaks and the toss over the next balls, one after the other', () => {
+    p.receive({ ...ball(1, 'six'), overlay: { type: 'batwin', ms: 5000, text: 'A won' } });
+    p.receive({ type: 'cycle', match: { cycle: 2 }, overlay: { type: 'toss', ms: 5000 } });
+    expect(view.overlay).toBe(null); // would give the result away
+    p.ended('1:0');
+    expect(got()).toEqual([1, 'cycle']);
+    expect(view.overlay).toMatchObject({ key: 'batwin:1', text: 'A won' });
+    p.receive(ball(2, 'dot'));
+    expect(playing()).toBe('dot');
+    vi.advanceTimersByTime(5000);
+    expect(view.overlay).toMatchObject({ key: 'toss:2' });
+    vi.advanceTimersByTime(5000);
+    expect(view.overlay).toBe(null);
   });
 });

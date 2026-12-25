@@ -13,6 +13,30 @@ export const BREAK_LABELS = {
 };
 
 /**
+ * When (ms into the clip) the video shows what happened: the score changes then. The toss has none:
+ * its result is on the stadium's own screen, so the scoreboard waits until the clip has ended.
+ */
+export const RESULT_AT_MS = {
+  dot: 2500,
+  one: 3300,
+  two: 3400,
+  three: 3600,
+  four: 2600,
+  five: 3700,
+  six: 2600,
+  wide: 2600,
+  noball: 2600,
+  bye: 3300,
+  legbye: 3300,
+  wicket: 2600,
+  caught: 3300,
+  lbw: 2900,
+  runout: 3700,
+  stumped: 2900,
+  hattrick: 2600,
+};
+
+/**
  * Most common first, so the clips a fan needs soonest are ready soonest. The big, rare ones (rain
  * and the winners) are not worth the data: they stream when their turn comes.
  */

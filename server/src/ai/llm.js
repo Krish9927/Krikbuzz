@@ -1,25 +1,55 @@
 /**
  * LLM client: Groq (OpenAI-compatible chat completions) first, Gemini as the fallback.
  *
- *   complete({ system, prompt, maxTokens, temperature }) -> Promise<string>  (or throws)
+ *   complete({ system, prompt, maxTokens, temperature, background }) -> Promise<string>  (or throws)
  *   classifyAbuse(text) -> Promise<{ abusive: boolean }>                     (or throws)
  *
  * Each provider call is aborted after `timeoutMs` (LLM_TIMEOUT_MS). There are no retries: a
  * failed or slow Groq call goes straight to Gemini, and if that fails too the call throws.
  * Callers always have a non-LLM fallback (local blocklist, commentary template).
+ *
+ * A free plan allows far fewer requests a day than a match has balls. So `background` work (the
+ * commentary) uses only the first provider, and stops while the requests left there, as Groq
+ * reports them, are down to `reserve`: those are for chat moderation, Ask and the summaries.
  */
+export const DEFAULT_GROQ_MODEL = 'qwen/qwen3.8-27b';
+/** Models Groq no longer serves (HTTP 404): settings that still name one get the default. */
+const RETIRED_GROQ_MODELS = new Set(['llama-3.1-8b-instant']);
+/** With `background` work paused, how often one request may check whether the quota is back. */
+const QUOTA_RECHECK_MS = 15 * 60_000;
+
+/** These models think before they answer, which costs time and tokens: as little as possible. */
+function reasoningOptions(model, maxTokens) {
+  if (model.startsWith('qwen/')) return { reasoning_effort: 'none' };
+  // gpt-oss cannot switch it off, and its thinking counts towards max_tokens.
+  if (model.startsWith('openai/gpt-oss')) {
+    return { reasoning_effort: 'low', max_tokens: maxTokens + 200 };
+  }
+  return {};
+}
+
 export const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 export const geminiUrl = (model) =>
   `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
 export function createLlm({
   groqApiKey,
-  groqModel = 'llama-3.1-8b-instant',
+  groqModel: wantedModel = DEFAULT_GROQ_MODEL,
   geminiApiKey,
   geminiModel = 'gemini-2.5-flash',
   timeoutMs = 2000,
+  reserve = 40,
   fetch: fetchImpl = globalThis.fetch,
 } = {}) {
+  const groqModel = RETIRED_GROQ_MODELS.has(wantedModel) ? DEFAULT_GROQ_MODEL : wantedModel;
+  let quota = { left: Infinity, at: 0 }; // Groq requests left today, as of the last answer
+
+  function noteQuota(res) {
+    const header = res.headers?.get('x-ratelimit-remaining-requests');
+    const left = header ? Number(header) : res.status === 429 ? 0 : NaN;
+    if (!Number.isNaN(left)) quota = { left, at: Date.now() };
+  }
+
   async function post(url, headers, body, provider) {
     const res = await fetchImpl(url, {
       method: 'POST',
@@ -27,6 +57,7 @@ export function createLlm({
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     });
+    if (provider === 'groq') noteQuota(res);
     if (!res.ok) throw new Error(`${provider} HTTP ${res.status}`);
     return res.json();
   }
@@ -43,6 +74,7 @@ export function createLlm({
         ],
         max_tokens: maxTokens,
         temperature,
+        ...reasoningOptions(groqModel, maxTokens),
       },
       'groq',
     );
@@ -68,10 +100,19 @@ export function createLlm({
     geminiApiKey && { name: 'gemini', call: gemini },
   ].filter(Boolean);
 
-  async function complete({ system, prompt, maxTokens = 60, temperature = 0.7 }) {
+  async function complete({
+    system,
+    prompt,
+    maxTokens = 60,
+    temperature = 0.7,
+    background = false,
+  }) {
     if (providers.length === 0) throw new Error('No LLM provider configured');
+    if (background && quota.left <= reserve && Date.now() - quota.at < QUOTA_RECHECK_MS) {
+      throw new Error('LLM requests are kept for chat, Ask and summaries');
+    }
     const errors = [];
-    for (const provider of providers) {
+    for (const provider of background ? providers.slice(0, 1) : providers) {
       try {
         const text = (await provider.call({ system, prompt, maxTokens, temperature }))?.trim();
         if (!text) throw new Error(`${provider.name} returned no text`);
@@ -90,7 +131,7 @@ export function createLlm({
       const answer = await complete({
         system: MODERATION_SYSTEM_PROMPT,
         prompt: `<message>\n${text}\n</message>`,
-        maxTokens: 3,
+        maxTokens: 10,
         temperature: 0,
       });
       return { abusive: parseModerationAnswer(answer) };

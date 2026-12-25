@@ -18,6 +18,7 @@ import { useSquad } from '../hooks/useSquad.js';
 import { SimulatorControls } from '../match/SimulatorControls.jsx';
 import { InningsSummaries } from '../match/InningsSummaryCard.jsx';
 import { PreviousMatches } from '../match/PreviousMatches.jsx';
+import { NextToss } from '../match/TossBoard.jsx';
 import { AwardsCard } from '../match/AwardsCard.jsx';
 import { nextOverToPredict, overInProgress } from '../match/score.js';
 import { loadScorecard, saveScorecard } from '../offline/scorecardCache.js';
@@ -107,6 +108,13 @@ export function MatchPage() {
   // Predictions close when a ball is bowled, not when its video ends, so they follow the raw feed.
   const bowled = feed.match ? feed : shown;
 
+  /** What the toss buttons of match `cycle` need: a call belongs to one match. */
+  const tossOf = (cycle) => ({
+    pick: activity.tossPick?.cycle === cycle ? activity.tossPick.team : null,
+    onPick: activity.pickToss,
+    user,
+  });
+
   const tabs = shown && [
     { id: 'commentary', label: 'Commentary', panel: <BallFeed balls={shown.balls} matchId={id} /> },
     { id: 'conditions', label: 'Conditions', panel: <ConditionsPanel squad={squad} /> },
@@ -115,13 +123,23 @@ export function MatchPage() {
       id: 'predict',
       label: 'Predict',
       panel: (
-        <PredictPanel
-          next={nextOverToPredict(bowled.match, bowled.balls)}
-          inProgress={overInProgress(bowled.match, bowled.balls)}
-          picks={activity.picks}
-          onPredict={activity.predict}
-          user={user}
-        />
+        <>
+          {bowled.match.next && (
+            <NextToss
+              key={bowled.match.next.cycle}
+              next={bowled.match.next}
+              toss={tossOf(bowled.match.next.cycle)}
+              live={bowled.status === 'live'}
+            />
+          )}
+          <PredictPanel
+            next={nextOverToPredict(bowled.match, bowled.balls)}
+            inProgress={overInProgress(bowled.match, bowled.balls)}
+            picks={activity.picks}
+            onPredict={activity.predict}
+            user={user}
+          />
+        </>
       ),
     },
     {
@@ -164,12 +182,7 @@ export function MatchPage() {
         <MatchCentre
           feed={shown}
           playback={playback}
-          toss={{
-            // A pick belongs to one match: the next toss starts without one.
-            pick: activity.tossPick?.cycle === shown.match.cycle ? activity.tossPick.team : null,
-            onPick: activity.pickToss,
-            user,
-          }}
+          toss={tossOf(shown.match.cycle)}
           notices={
             <>
               {(showSaved || !online) && <OfflineBanner savedAt={saved?.savedAt} />}
@@ -190,7 +203,7 @@ export function MatchPage() {
           below={
             <>
               <AwardsCard awards={activity.awards} userId={user?.id} />
-              <InningsSummaries summaries={activity.summaries} />
+              <InningsSummaries summaries={activity.summaries} cycle={shown.match.cycle} />
               <PreviousMatches archives={activity.archives} />
             </>
           }

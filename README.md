@@ -49,14 +49,15 @@ Errors always look like `{ "error": { "code": "...", "message": "...", "details"
 `user` is `{ id, name, email, role }`, with `role` either `fan` or `admin`. Signup body:
 `{ name, email, password }` (name 1–50 characters, password 8–100 characters). Login body: `{ email, password }`.
 
-**Forgotten password:** `forgot-password` takes `{ email }` and emails a link through SMTP
-(Nodemailer, `SMTP_*`, `MAIL_FROM` and `CLIENT_URL` in `.env`). `reset-password` takes
-`{ token, password }`.
+**Forgotten password:** `forgot-password` takes `{ email }` and emails a random six-digit code through SMTP
+(Nodemailer, `SMTP_*` and `MAIL_FROM` in `.env`). `reset-password` takes
+`{ email, code, password }`.
 
-- The link works once, for 30 minutes. Only a hash of its token is stored.
+- The code works once, for 10 minutes and at most 5 tries. Only a keyed hash of it is stored.
 - The answer is the same for unknown emails. The limit is 3 requests per 15 minutes per email.
-- Admin accounts get no link; their password is managed on the server.
-- Without `SMTP_HOST`, the link is printed in the server terminal with `NODE_ENV=development`.
+- An admin gets a code only if their address also sends the emails (`MAIL_FROM` or `SMTP_USER`).
+- With `NODE_ENV=development` the answer says when an email has no account (`noAccount: true`).
+- Without `SMTP_HOST`, the code is printed in the server terminal with `NODE_ENV=development`.
   Anywhere else the answer is `503 EMAIL_UNAVAILABLE`.
 - Logins on other devices stay valid until their token expires (`JWT_EXPIRES_IN`).
 
@@ -113,19 +114,19 @@ Simulate body: `{ "action": "start" | "stop" | "reset" }` or
 
 Connect to `ws://<host>/ws?matchId=<id>&since=<lastSeqYouHave>[&token=<jwt>]`. Messages are JSON:
 
-| `type`            | When                                   | Fields                              |
-| ----------------- | -------------------------------------- | ----------------------------------- |
-| `hello`           | first message                          | `matchId, since, match, serverTs`   |
-| `ball`            | catch-up, oldest first                 | `ball, replay: true, serverTs`      |
-| `live`            | catch-up done                          | `lastSeq, source: "buffer" \| "db"` |
-| `ball`            | each live ball                         | `ball, match, scenes, serverTs`     |
-| `cycle`           | the match restarted                    | `match`                             |
-| `commentary`      | a line for an earlier ball             | `matchId, seq, commentary`          |
-| `chat`            | a new chat message                     | `message`                           |
-| `leaderboard`     | an over was scored                     | `over, leaderboard`                 |
-| `innings_summary` | an innings ended                       | `matchId, summary`                  |
-| `archive`         | a finished match was archived          | `archive`                           |
-| `error`           | just before a 4400 / 4401 / 4404 close | `code, message`                     |
+| `type`            | When                                   | Fields                                         |
+| ----------------- | -------------------------------------- | ---------------------------------------------- |
+| `hello`           | first message                          | `matchId, since, match, serverTs`              |
+| `ball`            | catch-up, oldest first                 | `seq, ball, replay: true, serverTs`            |
+| `live`            | catch-up done                          | `lastSeq, source: "buffer" \| "db"`            |
+| `ball`            | each live ball                         | `seq, ball, match, scenes, overlay?, serverTs` |
+| `cycle`           | the next match started                 | `match, overlay?`                              |
+| `commentary`      | a line for an earlier ball             | `matchId, seq, commentary`                     |
+| `chat`            | a new chat message                     | `message`                                      |
+| `leaderboard`     | an over was scored                     | `over, leaderboard`                            |
+| `innings_summary` | an innings ended                       | `matchId, summary`                             |
+| `archive`         | a finished match was archived          | `archive`                                      |
+| `error`           | just before a 4400 / 4401 / 4404 close | `code, message`                                |
 
 On reconnect, pass the last `seq` you received as `since`. You get every later ball exactly once,
 in order: all catch-up balls first, then live ones.
@@ -148,6 +149,11 @@ in order: all catch-up balls first, then live ones.
 `server/src/ai/llm.js` calls Groq's OpenAI-compatible chat API first and Gemini second. Each
 provider request is aborted after `LLM_TIMEOUT_MS`, and there are no retries. It returns text or
 throws. With no API keys it throws at once, so every caller drops to its fallback.
+
+Groq's free plan allows about 100 requests a day for the default model (`qwen/qwen3.8-27b`), and a
+day has over 30,000 balls. So the AI writes commentary only while someone watches, and only until
+40 requests are left. Those are kept for chat moderation, Ask and the innings summaries; other balls
+get a template line.
 
 **Ask the match** (`POST /api/matches/:id/ask { question }` → `{ answer, refused }`; 1–300 characters,
 login required, 10 questions per minute per user):
@@ -276,16 +282,17 @@ small archive document, and its bulky rows are then deleted.
   `server/src/lib/ingest.js`. It scores the ball with the pure engine, then saves the new match
   state and takes `seq = lastSeq + 1` in one atomic update guarded by the `lastSeq` it read. If
   another write got there first, it re-reads and retries. Then it stores the ball and publishes
-  `{ type: "ball", ball, match }` to the hub.
+  `{ type: "ball", seq, ball, match }` to the hub.
 - **seq** is per match, strictly increasing and never reset, not even by a new cycle or a reset.
 - **Hub:** `publish(matchId, jsonString)` / `subscribe(matchId, handler)`. It is an in-process
   `EventEmitter` (`server/src/realtime/hub.js`), or Redis pub/sub when `REDIS_URL` is set (see
   "Scaling with Redis").
 - **Simulator:** the server starts the `demo` match on boot and bowls a weighted random ball every
-  `BALL_INTERVAL_MS` (default 2000), but never before the previous ball's videos have played (see
-  "Ball videos"; `PACE_BY_CLIPS=false` turns that off). The RNG (mulberry32) is seeded from `SIM_SEED` and its state is
-  saved after every ball, so a restart continues the same sequence. `MATCH_BREAK_MS` (5 s) after the
-  match ends, a new cycle starts with its toss.
+  `BALL_GAP_MS` (default 2600), without a pause between overs, innings or matches. Each ball is
+  prepared a little early and published on time, so a slow database does not delay it. See "Ball
+  videos" for the slower mode. The RNG (mulberry32) is seeded from `SIM_SEED` and its state is
+  saved after every ball, so a restart continues the same sequence. The next cycle
+  starts right after the last ball, its toss already called.
 
 ### Sides
 
@@ -302,34 +309,42 @@ real names, logos or crests.
 
 ### Toss and shirts
 
-- Every match starts with a toss (`server/src/lib/toss.js`). Fans have `TOSS_MS` (15 s; 0 = no
-  toss) to call it. Then the server draws the winner and whether they bat or field, puts the side
-  batting first at `teams[0]` and sends `{ type: "toss", match, scenes }`. The result does not exist
+- Every match starts with a toss (`server/src/lib/toss.js`). Fans call it on the Predict tab
+  during the second innings of the match before (`match.next`; `TOSS_MS=0` = no toss). When that
+  match ends the server draws the winner and whether they bat or field, puts the side
+  batting first at `teams[0]` and sends `{ type: "cycle", match, overlay }`. The result does not exist
   before that moment, so nothing can leak it.
 - `match.kits` says who wears red and who yellow.
 
 ### Ball videos
 
-Every live ball carries `scenes: [{ type, ms, kit }]`: the video of the delivery, then a break if one
-follows. The files are `client/public/clips/<kit>/<type>.mp4`, where the kit (`red` or `yellow`) is
+Every live ball carries `scenes: [{ type, ms, kit, rate }]`: the video of the delivery,
+fast-forwarded (`rate`) to end before the next ball. A break comes as `overlay: { type, ms, kit }`.
+The files are `client/public/clips/<kit>/<type>.mp4`, where the kit (`red` or `yellow`) is
 the batting side's, and `toss-<kit>.mp4` for the side that wins the toss. Lengths and rules are in
 `server/src/lib/clips.js`.
 
-- **Server:** the simulator waits for all of a ball's scenes plus 0.6 s before the next ball, so a
-  20-over match takes about 25 minutes. A finished match shows its result for 5 s more.
-- **Breaks:** `OVER_BREAK_MS` (5 s, no video) after every over; drinks after overs 6 and 16;
+- **Server:** play never stops, so a 20-over match takes about 11 minutes.
+- **Slow mode:** `BALL_GAP_MS=0` plays every video in full before the next ball, breaks included,
+  with `OVER_BREAK_MS` after every over, `TOSS_MS` for the toss and `MATCH_BREAK_MS` after a match.
+  A match then takes about 25 minutes, and balls are 5 to 12 s apart.
+- **Breaks** play in a small window on the stadium screen while the match goes on: drinks after overs 6 and 16;
   innings break; and the winners (batting side for a successful chase, else bowling side). Every
   fourth match (cycle 4, 8, 12...) is overcast and stops once for 10 s of rain.
 - **Wickets:** each has a `dismissal` (bowled, caught, lbw, runout, stumped). A run-out does not
   count for the bowler.
 - **Client** (`src/match/playback.js`, `Stadium.jsx`): a ball's score, commentary, alerts and points
-  stay hidden until its video ends. Predictions still close when the ball is bowled. History, a
+  stay hidden until its video shows the result (`RESULT_AT_MS` in `src/match/clips.js`), measured on
+  the video itself, so a slow connection cannot put them out of step. Predictions still close when the ball is bowled. History, a
   hidden tab, or falling two balls behind skips straight to the latest score.
 - **Sound:** the header's sound button turns it on or mutes it (off at first, remembered per
   browser). The helicopter plays on the home page; the crowd cheers only fours, fives, sixes,
   no-balls, wickets, wins and the toss. Files are in `client/public/audio/`, cheer times in
   `client/src/audio/useCrowd.js`.
-- **Changing a video:** replace the file in both kits and update `CLIP_MS`; `server/test/clips.test.js` fails if
+- **One server per database:** two servers on one database bowl the same match twice, and each sends
+  videos for only its own balls. A development server whose `MONGODB_URI` names no database therefore
+  uses `krikbuzz-dev`; to run several live servers, set `REDIS_URL`.
+- **Changing a video:** replace the file in both kits, check `RESULT_AT_MS`, and update `CLIP_MS`; `server/test/clips.test.js` fails if
   they differ.
 
 ## Client
@@ -344,8 +359,8 @@ A production build calls `VITE_API_URL` directly and opens the feed at `VITE_WS_
 | `/`                | Match list: LIVE badge, score, target or result |
 | `/login`           | Log in                                          |
 | `/signup`          | Sign up                                         |
-| `/forgot-password` | Ask for a reset link by email                   |
-| `/reset-password`  | Choose a new password (opened from the email)   |
+| `/forgot-password` | Ask for a reset code by email                   |
+| `/reset-password`  | Enter the code and a new password               |
 | `/matches/:id`     | Match centre (below)                            |
 
 - **Auth** (`src/auth/AuthContext.jsx`): `{ token, user }` lives in React state and is mirrored to
@@ -675,7 +690,7 @@ exact steps, every environment variable, the CORS/WSS setup and the keep-alive o
     `LLM_MODERATION_TIMEOUT_MS` for chat.
   - Balls dropped from a full commentary queue get the template straight away, so every ball still
     has a line.
-  - Default models are `llama-3.1-8b-instant` (Groq) and `gemini-2.5-flash` (Gemini). Both can be
+  - Default models are `qwen/qwen3.8-27b` (Groq) and `gemini-2.5-flash` (Gemini). Both can be
     changed with `GROQ_MODEL` / `GEMINI_MODEL`.
   - The commentary queue is created at boot and is off in tests unless a test turns it on.
 - **2026-12-22 — Test database.** All test files share one in-memory MongoDB (vitest

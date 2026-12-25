@@ -189,11 +189,11 @@ Free-plan limits: a cold start takes about 30–60 s, which layers 1–3 prevent
 | `JWT_EXPIRES_IN`                                                | no       | `7d`                | token lifetime                             |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD`                                | no       | none                | admin account created at boot              |
 | `CORS_ORIGINS`                                                  | yes¹     | empty (same-origin) | browser origins allowed for REST and `/ws` |
-| `CLIENT_URL`                                                    | no       | none                | client address, for password reset links   |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | no       | none (port `587`)   | password reset emails; off without a host  |
 | `PORT`                                                          | no       | `4000`              | Render sets it; don't add it yourself      |
 | `NODE_ENV`                                                      | no       | none                | `production`                               |
 | `BALL_INTERVAL_MS`                                              | no       | `2000`              | demo speed (the blueprint uses 2500)       |
+| `BALL_GAP_MS` | no | `2600` | a ball at least this often, videos fast-forwarded; 0 = full videos and breaks |
 | `TOSS_MS`, `MATCH_BREAK_MS`                                     | no       | `15000` / `5000`    | time to call the toss; break after a match |
 | `SIM_SEED` / `SIM_AUTOSTART`                                    | no       | `demo` / `true`     | demo simulator                             |
 | `GROQ_API_KEY`, `GROQ_MODEL`                                    | no       | none                | LLM, first choice                          |

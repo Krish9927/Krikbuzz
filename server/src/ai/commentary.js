@@ -93,7 +93,9 @@ export async function generateCommentary(ball, { timeoutMs = 2500, llm = getLlm(
   try {
     const { system, prompt } = buildCommentaryPrompt(ball);
     const raw = await withTimeout(
-      Promise.resolve().then(() => llm.complete({ system, prompt, maxTokens: 60 })),
+      Promise.resolve().then(() =>
+        llm.complete({ system, prompt, maxTokens: 60, background: true }),
+      ),
       timeoutMs,
     );
     const text = cleanCommentary(raw);
@@ -109,10 +111,17 @@ export async function generateCommentary(ball, { timeoutMs = 2500, llm = getLlm(
  * `maxPending` waiting balls; past that the OLDEST waiting ball is dropped from the LLM and gets
  * the template right away. enqueue() is synchronous and never waits, so it cannot block ingest.
  *
+ * While nobody watches a match (isWatched), its balls get the template: AI requests are limited.
+ *
  * Each result is stored on the ball (ball.commentary) and published as
  * { type: "commentary", matchId, seq, commentary: { text, source }, serverTs }.
  */
-export function createCommentaryQueue({ concurrency = 2, maxPending = 20, timeoutMs = 2500 } = {}) {
+export function createCommentaryQueue({
+  concurrency = 2,
+  maxPending = 20,
+  timeoutMs = 2500,
+  isWatched = () => true,
+} = {}) {
   const pending = [];
   let running = 0;
   const idleWaiters = [];
@@ -151,6 +160,10 @@ export function createCommentaryQueue({ concurrency = 2, maxPending = 20, timeou
 
   return {
     enqueue(matchId, ball) {
+      if (!isWatched(matchId)) {
+        finish({ matchId, ball }, { text: templateCommentary(ball), source: 'template' });
+        return;
+      }
       pending.push({ matchId, ball });
       while (pending.length > maxPending) {
         const dropped = pending.shift();
